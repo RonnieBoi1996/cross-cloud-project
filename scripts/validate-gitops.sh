@@ -21,7 +21,11 @@ trap 'rm -rf "$OUT"' EXIT
 
 # Where kubeconform finds schemas: built-in Kubernetes types first, then the
 # community CRD catalog (Group/Kind_version.json).
+# CustomResourceDefinition objects are skipped: the Kubernetes schema set has
+# no schema for them. They come unchanged from the upstream charts, and the
+# custom resources we write ourselves ARE checked, against the CRD catalog.
 KUBECONFORM=(kubeconform -strict -summary -kubernetes-version "$K8S_VERSION"
+  -skip CustomResourceDefinition
   -schema-location default
   -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json')
 
@@ -59,7 +63,8 @@ for app in "$REPO_ROOT"/gitops/bootstrap/*/root.yaml "$REPO_ROOT"/gitops/bootstr
     if [[ -f "$path/kustomization.yaml" ]]; then
       kubectl kustomize "$path" > "$rendered" || { failed=1; continue; }
     else
-      cat "$path"/*.yaml > "$rendered"
+      # Join the files as separate YAML documents.
+      for f in "$path"/*.yaml; do echo "---"; cat "$f"; done > "$rendered"
     fi
   fi
 
