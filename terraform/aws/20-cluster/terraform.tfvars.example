@@ -1,0 +1,3 @@
+# Copy to terraform.tfvars (git-ignored) and fill in the real value.
+# IPs stay out of Git because this repo is public.
+api_allowed_cidrs = ["203.0.113.10/32"] # your public IP:  curl -s https://checkip.amazonaws.com

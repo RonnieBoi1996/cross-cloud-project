@@ -1,0 +1,6 @@
+# Copy to terraform.tfvars (git-ignored) and fill in real values.
+# IPs stay out of Git because this repo is public.
+authorized_networks = [
+  { name = "admin-home", cidr = "203.0.113.10/32" }, # your public IP:  curl -s https://checkip.amazonaws.com
+  { name = "aws-nat", cidr = "198.51.100.20/32" },   # AWS NAT IP:      terraform -chdir=../../aws/10-network output -json nat_public_ips
+]
