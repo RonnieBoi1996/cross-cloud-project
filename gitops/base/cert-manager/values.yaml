@@ -1,0 +1,4 @@
+# cert-manager settings shared by both clusters (chart v1.21.3).
+crds:
+  enabled: true # install cert-manager's CRDs together with the chart
+  keep: true    # keep them if the chart is removed, so certificates aren't deleted by accident

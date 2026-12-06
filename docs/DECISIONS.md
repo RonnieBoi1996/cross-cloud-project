@@ -1,6 +1,5 @@
 # Decision log
 
-
 Every architectural decision for this project, recorded as it is made.
 Section A is the fixed design from the implementation brief, and section B holds the decisions made stage by stage.
 To change anything here, raise it as a new decision first, so nothing changes silently.
@@ -9,7 +8,6 @@ To change anything here, raise it as a new decision first, so nothing changes si
 
 ## A. Fixed design (from the brief, section 3)
 
-
 ### Goal
 
 A stateless weatherapp monolith with a Grafana observability stack, disaster recovery (DR) and failover.
@@ -17,15 +15,12 @@ This is a single-user learning project, so scale is minimal.
 
 ### Topology and roles
 
-
 - There are two independent Kubernetes clusters, each with its own control plane: EKS on AWS and GKE on GCP. Neither cluster is stretched across clouds.
 - **AWS is primary.** It serves clients, runs the full app and runs the telemetry collectors.
 - **GCP handles monitoring and DR.** It runs the Grafana stack and a warm standby of the app. The standby starts at 1 replica, and the HPA and Cluster Autoscaler scale it as needed.
 - The app is stateless and has no database. It exposes a **shallow `/health`** endpoint that checks only the app and its ingress, never the external weather API.
 
-
 ### Provisioning and GitOps
-
 
 - Terraform keeps **separate state per cloud**:
   - AWS state lives in S3 with native locking.
@@ -38,9 +33,7 @@ This is a single-user learning project, so scale is minimal.
 - Each cloud runs its own Argo CD instance. Both sync from one shared GitHub repo with per-cluster overlays.
 - GitHub hosts the repo and runs CI/CD with GitHub Actions.
 
-
 ### Service mesh (Istio)
-
 
 - Istio runs in sidecar mode, with one istiod per cluster (multi-primary) and one network per cloud (multi-network). The two networks are joined through east-west gateways.
 - **Only the collectors (on AWS) and the observability stack (on GCP) are in the mesh.** The weatherapp is not meshed.
@@ -49,9 +42,7 @@ This is a single-user learning project, so scale is minimal.
 - The east-west gateways expose **only the telemetry services**.
 - Cross-cluster discovery uses a **one-way, read-only remote secret**: AWS istiod reads the GCP API server. That secret is kept in a secrets manager, not in Git, and it is rotated.
 
-
 ### DNS failover and failback (Route 53)
-
 
 - Route 53 failover routing sends clients to the AWS ingress (primary) and falls back to the GCP ingress (secondary).
 - Health checks run every 10 s, mark a target unhealthy after 3 failures, and probe the shallow `/health`. The TTL is about 60 s, and the secondary has its own health check.
@@ -63,9 +54,7 @@ This is a single-user learning project, so scale is minimal.
   - If the automation fails, failback becomes automatic, which is the safe direction. Failover itself never depends on the automation.
 - The standby runs 1 replica, and the HPA and Cluster Autoscaler add capacity on demand.
 
-
 ### Images, certificates and secrets
-
 
 - **Images:**
   - GitHub Actions builds each image once and pushes the **same digest** to both ECR and Artifact Registry. It authenticates to both clouds with OIDC federation.
@@ -83,9 +72,7 @@ This is a single-user learning project, so scale is minimal.
   - One script or CI job writes each secret to both stores.
   - A periodic drift check compares the two stores.
 
-
 ### Observability (in GCP)
-
 
 - Mimir runs in monolithic mode as a single instance, with replication factor 1 and multi-tenancy off.
 - Loki and Tempo each run as a single binary, alongside Grafana.
@@ -97,15 +84,12 @@ This is a single-user learning project, so scale is minimal.
   - Grafana alerts.
   - A Route 53 health-check alarm path through SNS that doesn't depend on GCP.
 
-
 ### Sizing (starting point)
-
 
 | | AWS | GCP |
 |---|---|---|
 | Nodes | 2 × about 2 vCPU / 8 GB | 2 × about 2 vCPU / 8 GB |
 | Autoscaling headroom | Yes | 1–2 extra nodes |
-
 
 Rough requests on GCP:
 
@@ -116,9 +100,7 @@ Rough requests on GCP:
 | Tempo | 0.5 vCPU | 1 GB | 10 GB |
 | Grafana | 0.25 vCPU | 512 MB | 2 GB |
 
-
 ### Out of scope
-
 
 - Multi-region and active-active setups.
 - Databases.
@@ -126,14 +108,11 @@ Rough requests on GCP:
 - Meshing the app.
 - App code changes, except adding `/health`, and only with approval.
 
-
 ---
 
 ## B. Decisions by stage
 
-
 ### Stage 0: Preparation (decided 2026-12-06)
-
 
 | # | Decision | Choice |
 |---|---|---|
@@ -147,9 +126,7 @@ Rough requests on GCP:
 | 0.8 | Domain | `roncohen.click` is owned. This project uses only subdomains of it (see the notes below). |
 | 0.9 | Pinned versions | Approved. See the table below. |
 
-
 #### Notes on Stage 0 decisions
-
 
 - **GCP project:**
   - The proposed project ID is `ccp-roncohen`, because GCP project IDs are globally unique.
@@ -161,9 +138,7 @@ Rough requests on GCP:
   - The child zone must exist before cert-manager runs in Stage 4, so it lives in `aws/30-platform`. The failover records, health checks and latch live in `aws/40-dns` (Stage 7).
 - **Kubernetes version:** 1.36 on both clouds. GKE uses the Regular channel with a "no minor upgrades" maintenance exclusion, so both clouds stay on 1.36. GKE still applies patch updates automatically.
 
-
 #### Pinned version table (approved 2026-12-06)
-
 
 | Component | Version | Source / chart |
 |---|---|---|
@@ -190,9 +165,7 @@ Rough requests on GCP:
 | Grafana | 13.3.2 | `grafana-community/grafana` 14.7.1 |
 | Alloy (if chosen in Stage 6) | v1.22.0 | `grafana/alloy` 1.16.0 |
 
-
 ### Stage 1: Foundation (decided 2026-12-06)
-
 
 | # | Decision | Choice |
 |---|---|---|
@@ -205,9 +178,7 @@ Rough requests on GCP:
 | 1.7 | Autoscaling | AWS 2–3 nodes, GCP 2–4 nodes. GKE uses its own built-in autoscaler, so the separate Cluster Autoscaler is installed on EKS only (Stage 2). |
 | 1.8 | Inputs | GCP project `ccp-roncohen`. The billing account ID is kept in `~/.config/ccp/billing-account` (mode 600, outside the repo). DNS: delegated zone `ccp.roncohen.click`, app at `weather.ccp.roncohen.click` (zone created in Stage 4). Terraform takes the AWS profile from `AWS_PROFILE`. |
 
-
 #### Implementation notes (not architectural)
-
 
 - IPs (your own and the AWS NAT IP) go only in git-ignored `terraform.tfvars` files, because the repo is public. `*.tfvars.example` files show the format.
 - The GCP network and GKE are plain resources instead of the Google modules, so every setting stays visible. The AWS VPC and EKS use the pinned modules.
@@ -221,7 +192,6 @@ Rough requests on GCP:
   - GKE has `deletion_protection = true`.
   - Each must be switched off on purpose before a teardown.
 
-
 #### Correction to the brief: image pulls
 
 On both clouds, the **node's** identity pulls container images, not the pod's.
@@ -229,11 +199,28 @@ On both clouds, the **node's** identity pulls container images, not the pod's.
 - On EKS, the node role has `AmazonEC2ContainerRegistryReadOnly`.
 - On GKE, the node service account gets Artifact Registry reader (Stage 3).
 
-
 There are still no pull secrets anywhere, but pulls don't go through Pod Identity or Workload Identity. Those only cover calls made by code inside a pod.
 
-#### Things found while researching versions (2026-12-06)
+### Stage 2: Platform bootstrap (decided 2026-12-06)
 
+| # | Decision | Choice |
+|---|---|---|
+| 2.1 | Argo CD bootstrap | One-time script, `scripts/bootstrap-argocd.sh <aws\|gcp>`: Helm install with the pinned chart and the repo's values, then the root app. After that, Argo CD manages itself from Git. |
+| 2.2 | Repo credential | None. The repo is public, so Argo CD reads it anonymously over HTTPS. If the repo becomes private, add a read-only deploy key. |
+| 2.3 | Argo CD structure | **App-of-apps**: `gitops/bootstrap/<cloud>/root.yaml` points at `gitops/bootstrap/<cloud>/apps/`, one plain Application per component. ApplicationSets were considered: with one Argo CD per cluster, their multi-cluster benefit doesn't apply, and our components differ too much for a useful shared template. Revisit if identical apps appear. |
+| 2.4 | Delivery flow | **Standard PR flow:** push to the stage branch, open a PR, CI static checks (`validate` workflow) must pass, merge to `main`, Argo CD deploys from `main`, then verify on the clusters. Claude may push to stage branches and open PRs. Merging needs the owner's OK. Terraform is still planned and applied locally, with approval per apply. |
+| 2.5 | Sync policy | Automated, with `prune` and `selfHeal`. |
+| 2.6 | Secret naming | `ccp-<name>` on **both** clouds, with hyphens for consistency. Both clusters have a `ClusterSecretStore` named `cloud-secrets`, so the same `ExternalSecret` works on either cluster. Readers can only access `ccp-*` secrets (an IAM resource pattern on AWS, an IAM condition on GCP). ESO uses its controller's own identity (Pod Identity or Workload Identity), with no `auth` block. |
+| 2.7 | Drift check | Daily GitHub Actions job (`secrets-drift-check`). It signs in through OIDC to both clouds, only `main` can assume the roles, and it compares SHA-256 hashes, never values. The AWS GitHub OIDC provider already exists in the account (another project created it): this project only **reads** it through a data source and never manages it. If it's ever deleted, the drift check loses AWS access. GCP uses a dedicated Workload Identity pool, `ccp-github`, which Stage 3 reuses. |
+| 2.8 | Argo CD UI access | `kubectl port-forward` only, for now. |
+
+#### Stage 2 notes
+- metrics-server and Cluster Autoscaler run on **EKS only**. GKE has its own managed metrics-server and a built-in node autoscaler.
+- The Cluster Autoscaler chart was never released with app version 1.36, so chart `9.61.0` is used with `image.tag: v1.36.2` to match Kubernetes 1.36.
+- The GitHub repo secrets `AWS_DRIFT_ROLE_ARN` and `GCP_WIF_PROVIDER` are identifiers, not credentials. They're kept as secrets so the account ID and project number stay masked in public Actions logs.
+- All GitHub Actions are pinned to a full commit SHA, with the version in a comment.
+
+#### Things found while researching versions (2026-12-06)
 
 - **Istio charts have moved.** The old Google-hosted Helm URL is being removed in December 2026, so this project uses `blob.istio.io`. Istio 1.30 reaches end of life on 2026-12-16, which is why 1.32 was chosen.
 - **The Grafana, Loki and Tempo charts moved to `grafana-community`.** Mimir and Alloy stay in the `grafana` repo.

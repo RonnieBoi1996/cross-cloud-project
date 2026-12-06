@@ -1,0 +1,7 @@
+# metrics-server on EKS (chart 3.14.0). Provides CPU and memory numbers for
+# `kubectl top` and the HorizontalPodAutoscaler.
+# Not installed on GKE: GKE ships its own managed metrics-server.
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi

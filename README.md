@@ -6,7 +6,7 @@ A Grafana stack on GCP (Mimir, Loki and Tempo) collects metrics, logs and traces
 
 It's a single-user learning project, and everything is built as code.
 
-> **Status:** Stage 1 (foundation) built: both clusters running, awaiting approval.
+> **Status:** Stage 2 (platform bootstrap) in progress.
 
 ## Architecture at a glance
 
@@ -62,8 +62,8 @@ The two clouds never read each other's Terraform state.
 | Stage | What | Status |
 |---|---|---|
 | 0 | Preparation: decisions, versions, repo layout | done |
-| 1 | Foundation: state, networks, clusters, workload identity | built, in review |
-| 2 | Platform: Argo CD, cert-manager, External Secrets, autoscaling | – |
+| 1 | Foundation: state, networks, clusters, workload identity | done |
+| 2 | Platform: Argo CD, cert-manager, External Secrets, autoscaling | in progress |
 | 3 | Images and CI/CD | – |
 | 4 | App, ingress and TLS | – |
 | 5 | Istio multi-cluster mesh | – |

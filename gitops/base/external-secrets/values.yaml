@@ -1,0 +1,10 @@
+# External Secrets Operator settings shared by both clusters (chart 2.15.0).
+installCRDs: true
+
+# The controller's service account. The NAME matters: cloud IAM trusts exactly
+# external-secrets/external-secrets
+#   AWS: EKS Pod Identity association  (terraform/aws/30-platform)
+#   GCP: Workload Identity IAM binding (terraform/gcp/30-platform)
+serviceAccount:
+  create: true
+  name: external-secrets
