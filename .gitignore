@@ -1,0 +1,64 @@
+# ---------------------------------------------------------------
+# Secrets: never commit these. Real values live only in
+# AWS Secrets Manager / GCP Secret Manager.
+# ---------------------------------------------------------------
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.csr
+*-key.json
+*credentials*.json
+service-account*.json
+kubeconfig*
+*.kubeconfig
+secrets/
+# Istio root CA material (stored outside the repo, see DECISIONS.md)
+ca/
+root-ca/
+
+# ---------------------------------------------------------------
+# Terraform
+# ---------------------------------------------------------------
+# Provider plugins and module downloads (recreated by `terraform init`)
+.terraform/
+# State files can contain secrets: state lives only in the remote
+# S3 / GCS buckets, never in Git.
+*.tfstate
+*.tfstate.*
+*.tfstate.backup
+# Saved plan files can contain secrets too
+*.tfplan
+tfplan
+# Variable files may hold sensitive values. Commit only *.tfvars.example
+*.tfvars
+*.tfvars.json
+!*.tfvars.example
+# Local override files
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+crash.log
+crash.*.log
+.terraformrc
+terraform.rc
+# NOTE: .terraform.lock.hcl is intentionally NOT ignored:
+# committing it pins exact provider builds.
+
+# ---------------------------------------------------------------
+# Helm / tooling caches
+# ---------------------------------------------------------------
+charts/*.tgz
+.helm/
+
+# ---------------------------------------------------------------
+# Editors / OS
+# ---------------------------------------------------------------
+.vscode/
+.idea/
+*.swp
+.DS_Store

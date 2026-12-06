@@ -1,0 +1,162 @@
+# Decision log
+
+Every architectural decision for this project, recorded as it is made.
+Section A is the fixed design from the implementation brief, and section B holds the decisions made stage by stage.
+To change anything here, raise it as a new decision first, so nothing changes silently.
+
+---
+
+## A. Fixed design (from the brief, section 3)
+
+### Goal
+A stateless weatherapp monolith with a Grafana observability stack, disaster recovery (DR) and failover.
+This is a single-user learning project, so scale is minimal.
+
+### Topology and roles
+- There are two independent Kubernetes clusters, each with its own control plane: EKS on AWS and GKE on GCP. Neither cluster is stretched across clouds.
+- **AWS is primary.** It serves clients, runs the full app and runs the telemetry collectors.
+- **GCP handles monitoring and DR.** It runs the Grafana stack and a warm standby of the app. The standby starts at 1 replica, and the HPA and Cluster Autoscaler scale it as needed.
+- The app is stateless and has no database. It exposes a **shallow `/health`** endpoint that checks only the app and its ingress, never the external weather API.
+
+### Provisioning and GitOps
+- Terraform keeps **separate state per cloud**:
+  - AWS state lives in S3 with native locking.
+  - GCP state lives in GCS, which locks state on its own.
+  - Both state buckets are encrypted, versioned and access-restricted.
+- A small bootstrap config creates the state buckets.
+- Within each cloud, state is split into layers (see B-0.6).
+- Route 53 and the failover resources live in the AWS state.
+- **There is no `terraform_remote_state` across clouds.** Cross-cloud values arrive as variables or through data sources.
+- Each cloud runs its own Argo CD instance. Both sync from one shared GitHub repo with per-cluster overlays.
+- GitHub hosts the repo and runs CI/CD with GitHub Actions.
+
+### Service mesh (Istio)
+- Istio runs in sidecar mode, with one istiod per cluster (multi-primary) and one network per cloud (multi-network). The two networks are joined through east-west gateways.
+- **Only the collectors (on AWS) and the observability stack (on GCP) are in the mesh.** The weatherapp is not meshed.
+- Telemetry traffic is protected by strict mTLS (`PeerAuthentication`). An `AuthorizationPolicy` allows writes only from the collector's service account.
+- Both clusters share one root CA, and cert-manager with istio-csr issues each cluster its own intermediate CA. The clusters share a mesh ID and trust domain but have distinct cluster IDs and network labels.
+- The east-west gateways expose **only the telemetry services**.
+- Cross-cluster discovery uses a **one-way, read-only remote secret**: AWS istiod reads the GCP API server. That secret is kept in a secrets manager, not in Git, and it is rotated.
+
+### DNS failover and failback (Route 53)
+- Route 53 failover routing sends clients to the AWS ingress (primary) and falls back to the GCP ingress (secondary).
+- Health checks run every 10 s, mark a target unhealthy after 3 failures, and probe the shallow `/health`. The TTL is about 60 s, and the secondary has its own health check.
+- Failover is automatic. Failback is manual, through a latch (option A):
+  - The primary record uses a calculated health check: AND(endpoint check, "failback allowed" flag).
+  - The flag is a CloudWatch custom metric with an alarm in us-east-1. Its initial state is *allow*.
+  - When the primary check fails, an alarm triggers automation (EventBridge or SNS, then a Lambda). The automation sets the flag to *hold* and sends a Slack alert.
+  - An operator releases the latch by setting the flag back to *allow*. A release script and a runbook will cover this.
+  - If the automation fails, failback becomes automatic, which is the safe direction. Failover itself never depends on the automation.
+- The standby runs 1 replica, and the HPA and Cluster Autoscaler add capacity on demand.
+
+### Images, certificates and secrets
+- **Images:**
+  - GitHub Actions builds each image once and pushes the **same digest** to both ECR and Artifact Registry. It authenticates to both clouds with OIDC federation.
+  - Each cluster pulls from its own cloud's registry, using IRSA or Pod Identity on AWS and Workload Identity on GCP. No pull secrets.
+- **Certificates:**
+  - cert-manager uses the **DNS-01** challenge, so the standby also holds a valid certificate for the shared hostname.
+  - On GCP, cert-manager reaches Route 53 through **workload identity federation from GKE into AWS**:
+    - An IAM OIDC identity provider trusts the GKE cluster's issuer.
+    - cert-manager's service account assumes a role whose trust policy checks the service account's subject and the token audience.
+    - The role allows only `route53:ChangeResourceRecordSets` on the one hosted zone, plus `route53:GetChange` and `route53:ListHostedZonesByName`.
+    - No static AWS keys are used.
+  - On AWS, cert-manager uses its normal IRSA or Pod Identity role.
+- **Secrets:**
+  - Each cluster runs External Secrets Operator, which reads that cloud's native store.
+  - One script or CI job writes each secret to both stores.
+  - A periodic drift check compares the two stores.
+
+### Observability (in GCP)
+- Mimir runs in monolithic mode as a single instance, with replication factor 1 and multi-tenancy off.
+- Loki and Tempo each run as a single binary, alongside Grafana.
+- Storage for all three is in GCS.
+- The AWS collectors send metrics, logs and traces through the mesh. They buffer locally and retry when the link is down. GCP has its own local collection.
+- Logging is at info level with access logs on. Traces are sampled at 100%, and metrics are scraped every 30 s.
+- **Retention is 7 days** in every component, with an 8-day bucket lifecycle rule as a backstop.
+- Alerts go to Slack in two ways:
+  - Grafana alerts.
+  - A Route 53 health-check alarm path through SNS that doesn't depend on GCP.
+
+### Sizing (starting point)
+
+| | AWS | GCP |
+|---|---|---|
+| Nodes | 2 × about 2 vCPU / 8 GB | 2 × about 2 vCPU / 8 GB |
+| Autoscaling headroom | Yes | 1–2 extra nodes |
+
+Rough requests on GCP:
+
+| Component | CPU | Memory | Disk |
+|---|---|---|---|
+| Mimir | 1 vCPU | 2 GB | 20 GB |
+| Loki | 0.5 vCPU | 1 GB | 10 GB |
+| Tempo | 0.5 vCPU | 1 GB | 10 GB |
+| Grafana | 0.25 vCPU | 512 MB | 2 GB |
+
+### Out of scope
+- Multi-region and active-active setups.
+- Databases.
+- WAF and CDN.
+- Meshing the app.
+- App code changes, except adding `/health`, and only with approval.
+
+---
+
+## B. Decisions by stage
+
+### Stage 0: Preparation (decided 2026-12-06)
+
+| # | Decision | Choice |
+|---|---|---|
+| 0.1 | Repo layout | Cloud first, then layer (option A). See the README for the tree. |
+| 0.2 | Naming | Resources are named `ccp-<cloud>-<component>`, for example `ccp-aws-eks`. Globally unique names such as buckets add the owner's username: `ccp-roncohen-<cloud>-<component>`, for example `ccp-roncohen-aws-tfstate`. A name clash fails at plan or apply time with a clear error, and nothing is created. |
+| 0.3 | Tags and labels | Every resource carries `project=cross-cloud-project`, `stage=<n>`, `managed-by=terraform` and `owner=roncohen`. |
+| 0.4 | Regions | AWS `eu-west-1` (Ireland) and GCP `europe-west1` (Belgium). The Route 53 latch metric and alarm are in `us-east-1`, as the fixed design requires. |
+| 0.5 | Accounts | AWS keeps the existing account (the one used by the earlier project) but gets a **new** EKS cluster. The `weatherapp` cluster from another project is not touched or reused. GCP gets a new dedicated project, created by the GCP bootstrap layer (see the notes below). |
+| 0.6 | Terraform layers | Each layer has its own state. AWS: `00-bootstrap`, `10-network`, `20-cluster`, `30-platform`, `40-dns`. GCP: `00-bootstrap`, `10-network`, `20-cluster`, `30-platform`. |
+| 0.7 | Git workflow | One branch per stage (`stage-N-<name>`). The branch is committed after approval, then pushed with a PR when requested. The owner merges on GitHub. |
+| 0.8 | Domain | `roncohen.click` is owned. This project uses only subdomains of it (see the notes below). |
+| 0.9 | Pinned versions | Approved. See the table below. |
+
+#### Notes on Stage 0 decisions
+- **GCP project:**
+  - The proposed project ID is `ccp-roncohen`, because GCP project IDs are globally unique.
+  - Creating a project with code needs a billing account ID. It's supplied as a variable, never committed.
+  - This is confirmed in Stage 1.
+- **DNS layout:** this is a proposal, confirmed in Stage 1 after checking where `roncohen.click` is hosted.
+  - A delegated child zone, `ccp.roncohen.click`, holds this project's records, so the parent domain is never edited beyond one NS delegation.
+  - The app hostname would be `weather.ccp.roncohen.click`.
+  - The child zone must exist before cert-manager runs in Stage 4, so it lives in `aws/30-platform`. The failover records, health checks and latch live in `aws/40-dns` (Stage 7).
+- **Kubernetes version:** 1.36 on both clouds. GKE uses the Regular channel with a "no minor upgrades" maintenance exclusion, so both clouds stay on 1.36. GKE still applies patch updates automatically.
+
+#### Pinned version table (approved 2026-12-06)
+
+| Component | Version | Source / chart |
+|---|---|---|
+| Kubernetes (EKS and GKE) | 1.36 | |
+| Terraform | 1.17.3 | S3 backend `use_lockfile = true`; GCS has built-in locking |
+| hashicorp/aws | 6.75.0 | |
+| hashicorp/google (and google-beta) | 8.12.0 | |
+| hashicorp/kubernetes | 3.6.0 | |
+| hashicorp/helm | 3.3.0 | |
+| terraform-aws-modules/eks | 21.30.2 | |
+| terraform-aws-modules/vpc | 6.9.0 | |
+| terraform-google-modules/kubernetes-engine | 47.1.0 | |
+| terraform-google-modules/network | 18.3.1 | |
+| Istio and istioctl | 1.32.1 | `https://blob.istio.io/istio-release/charts` (base, istiod, gateway 1.32.1) |
+| Argo CD and its CLI | v3.6.4 | `argo/argo-cd` 10.20.4 |
+| cert-manager | v1.21.3 | `jetstack/cert-manager` v1.21.3 |
+| istio-csr | v0.19.1 | `jetstack/cert-manager-istio-csr` v0.19.1 |
+| External Secrets Operator | v2.15.0 | `external-secrets/external-secrets` 2.15.0 |
+| metrics-server | 0.9.0 | `metrics-server/metrics-server` 3.14.0 |
+| Cluster Autoscaler | 1.36.2 | `autoscaler/cluster-autoscaler`. The chart matching 1.36.2 is pinned in Stage 2. |
+| Mimir | 3.2.7 | `grafana/mimir-distributed` 6.2.3. Monolithic mode is checked in Stage 6. |
+| Loki | 3.7.11 | `grafana-community/loki` 21.6.6 |
+| Tempo | 3.1.1 | `grafana-community/tempo` 3.2.1 (single binary) |
+| Grafana | 13.3.2 | `grafana-community/grafana` 14.7.1 |
+| Alloy (if chosen in Stage 6) | v1.22.0 | `grafana/alloy` 1.16.0 |
+
+#### Things found while researching versions (2026-12-06)
+- **Istio charts have moved.** The old Google-hosted Helm URL is being removed in December 2026, so this project uses `blob.istio.io`. Istio 1.30 reaches end of life on 2026-12-16, which is why 1.32 was chosen.
+- **The Grafana, Loki and Tempo charts moved to `grafana-community`.** Mimir and Alloy stay in the `grafana` repo.
+- **cert-manager's Route 53 solver supports `auth.kubernetes.serviceAccountRef`.** It uses STS `AssumeRoleWithWebIdentity`, and the docs say it "works even when cert-manager is deployed outside AWS". The GKE issuer and token-audience details are verified in Stage 4.
