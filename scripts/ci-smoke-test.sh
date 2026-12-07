@@ -10,9 +10,10 @@ set -euo pipefail
 
 archive="${1:?usage: $0 <oci archive>}"
 
-# Docker 25+ loads OCI archives directly. The image ID is the last word of
-# docker load's output ("Loaded image ID: sha256:...").
-image_id="$(docker load --input "$archive" | awk '{print $NF}' | tail -1)"
+# skopeo (preinstalled on the runner, and used for the push too) copies the
+# OCI archive into the local Docker daemon under a throwaway name.
+image_id="ccp-smoke-test:local"
+skopeo copy --quiet "oci-archive:${archive}" "docker-daemon:${image_id}"
 echo "Loaded ${image_id}"
 
 container="$(docker run --detach --publish 127.0.0.1:8000:8000 "$image_id")"
