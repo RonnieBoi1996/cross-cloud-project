@@ -40,38 +40,17 @@ resource "google_project_iam_member" "eso_secret_accessor" {
 }
 
 # -----------------------------------------------------------------------------
-# 2. GitHub Actions -> GCP (Workload Identity Federation), for the daily
-#    secret drift check (D2.7). Stage 3 reuses this pool for image pushes.
+# 2. GitHub Actions -> GCP, for the daily secret drift check (D2.7).
+#    The Workload Identity pool "ccp-github" is created in gcp/00-bootstrap
+#    (CI needs it before it can apply anything). Here we only grant access.
 # -----------------------------------------------------------------------------
-resource "google_iam_workload_identity_pool" "github" {
-  workload_identity_pool_id = "ccp-github"
-  display_name              = "GitHub Actions"
-  description               = "OIDC tokens from GitHub Actions in ${var.github_repository}"
-}
-
-resource "google_iam_workload_identity_pool_provider" "github" {
-  workload_identity_pool_id          = google_iam_workload_identity_pool.github.workload_identity_pool_id
-  workload_identity_pool_provider_id = "github-oidc"
-  display_name                       = "GitHub OIDC"
-
-  oidc {
-    issuer_uri = "https://token.actions.githubusercontent.com"
-  }
-
-  # Copy useful claims from GitHub's token into attributes we can match on.
-  attribute_mapping = {
-    "google.subject"       = "assertion.sub"
-    "attribute.repository" = "assertion.repository"
-    "attribute.ref"        = "assertion.ref"
-  }
-
-  # Hard gate: tokens from any other repository are rejected outright.
-  attribute_condition = "assertion.repository == \"${var.github_repository}\""
+locals {
+  github_pool_name = "projects/${data.google_project.this.number}/locations/global/workloadIdentityPools/ccp-github"
 }
 
 # The drift check runs on main only (scheduled and manual runs), just like the AWS side.
 locals {
-  github_main_principal = "principal://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/subject/repo:${var.github_repository}:ref:refs/heads/main"
+  github_main_principal = "principal://iam.googleapis.com/${local.github_pool_name}/subject/repo:${var.github_repository}:ref:refs/heads/main"
 }
 
 # Read ccp-* secret values...
@@ -92,9 +71,4 @@ resource "google_project_iam_member" "github_drift_viewer" {
   project = var.project_id
   role    = "roles/secretmanager.viewer"
   member  = local.github_main_principal
-}
-
-output "github_workload_identity_provider" {
-  description = "Set as the GCP_WIF_PROVIDER secret of the GitHub repo."
-  value       = google_iam_workload_identity_pool_provider.github.name
 }
