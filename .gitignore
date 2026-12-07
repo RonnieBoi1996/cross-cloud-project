@@ -62,3 +62,7 @@ charts/*.tgz
 .idea/
 *.swp
 .DS_Store
+
+# Python
+__pycache__/
+*.py[cod]

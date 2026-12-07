@@ -1,0 +1,79 @@
+# Version control
+.git
+.gitignore
+.gitattributes
+
+# CI/CD — not needed inside the image
+Jenkinsfile
+.gitlab-ci.yml
+.github/
+
+# Documentation
+README.md
+*.md
+docs/
+LICENSE
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+env/
+ENV/
+*.egg-info/
+.eggs/
+dist/
+build/
+
+# Test and coverage artefacts
+.pytest_cache/
+.tox/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+.hypothesis/
+
+# Type checkers and linters
+.mypy_cache/
+.ruff_cache/
+.pytype/
+
+# Node
+node_modules/
+npm-debug.log*
+yarn-error.log*
+
+# Local environment — must never reach an image
+.env
+.env.*
+*.local
+
+# Editors and OS
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Terraform, if it ever lands in this repo
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+
+# Container tooling
+Dockerfile.*
+docker-compose*.yml
+.dockerignore
+
+# Security tooling — config for the scanners, not part of the app
+.githooks/
+.gitleaksignore
+.trivyignore
+.semgrepignore
