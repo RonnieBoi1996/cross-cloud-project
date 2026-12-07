@@ -1,0 +1,40 @@
+# cert-manager on the gcp cluster: Helm chart cert-manager v1.21.3.
+# Values = base (shared by both clusters), then the gcp overlay (wins on conflicts).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cert-manager
+  namespace: argocd
+  finalizers:
+    # Deleting this Application also deletes the resources it created.
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  sources:
+    # 1) The Helm chart, pinned to the version in docs/DECISIONS.md.
+    - repoURL: https://charts.jetstack.io
+      chart: cert-manager
+      targetRevision: v1.21.3
+      helm:
+        releaseName: cert-manager
+        valueFiles:
+          - $values/gitops/base/cert-manager/values.yaml
+          - $values/gitops/overlays/gcp/cert-manager/values.yaml
+    # 2) This Git repo, used only as the source of the values files above ($values).
+    - repoURL: https://github.com/RonnieBoi1996/cross-cloud-project.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: cert-manager
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      # Server-side apply: needed for large CRDs (Argo CD, ESO), harmless elsewhere.
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff: {duration: 10s, factor: 2, maxDuration: 3m}

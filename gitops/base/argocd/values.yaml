@@ -1,0 +1,16 @@
+# Argo CD settings shared by both clusters (chart argo-cd 10.20.4).
+# Access is through kubectl port-forward only (D2.8), so nothing is exposed.
+
+# Dex = single sign-on through an external login provider. Not used:
+# we log in with the built-in admin account through port-forward.
+dex:
+  enabled: false
+
+# Argo CD's notification controller. Not used: alerts go through Grafana (Stage 6).
+notifications:
+  enabled: false
+
+configs:
+  params:
+    # Check Git for changes every 3 minutes (default), with jitter.
+    timeout.reconciliation: 180s

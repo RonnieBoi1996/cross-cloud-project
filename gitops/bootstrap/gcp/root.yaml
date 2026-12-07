@@ -1,0 +1,24 @@
+# Root application ("app of apps") for the gcp cluster.
+# It watches gitops/bootstrap/gcp/apps/, where each file is one Argo CD
+# Application (Argo CD itself, cert-manager, ...). Adding or removing a file
+# there adds or removes that component.
+#
+# Applied once by scripts/bootstrap-argocd.sh. After that, Git is the only way to change things.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/RonnieBoi1996/cross-cloud-project.git
+    targetRevision: main
+    path: gitops/bootstrap/gcp/apps
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true    # an app file deleted from Git -> the app is removed
+      selfHeal: true # manual changes in the cluster are reverted to Git

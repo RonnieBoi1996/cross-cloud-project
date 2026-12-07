@@ -1,0 +1,33 @@
+# Cluster Autoscaler on EKS (chart 9.61.0). Adds a node when pods can't be
+# scheduled, and removes a node when it has been underused for a while.
+# Node limits (2-3) come from the EKS node group (terraform/aws/20-cluster).
+# Not installed on GKE: GKE has its own built-in autoscaler.
+
+cloudProvider: aws
+awsRegion: eu-west-1
+
+# Find the node groups to manage by their tags (EKS adds them automatically).
+autoDiscovery:
+  clusterName: ccp-aws-eks
+
+# The chart ships 1.37. The autoscaler's minor version must match Kubernetes
+# (1.36), so the image is pinned to the approved 1.36.2.
+image:
+  tag: v1.36.2
+
+# The service-account NAME matters: the EKS Pod Identity association in
+# terraform/aws/30-platform gives exactly kube-system/cluster-autoscaler its IAM role.
+rbac:
+  serviceAccount:
+    create: true
+    name: cluster-autoscaler
+
+extraArgs:
+  expander: least-waste                # pick the node group that wastes the least capacity
+  balance-similar-node-groups: true    # keep similar groups (one per zone) balanced
+  skip-nodes-with-system-pods: false   # system pods alone shouldn't block removing a node
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi

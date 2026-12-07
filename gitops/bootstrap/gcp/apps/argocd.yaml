@@ -1,0 +1,38 @@
+# argocd on the gcp cluster: Helm chart argo-cd 10.20.4.
+# Values = base (shared by both clusters), then the gcp overlay (wins on conflicts).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argocd
+  namespace: argocd
+  # No finalizer: deleting this Application must never delete Argo CD itself.
+spec:
+  project: default
+  sources:
+    # 1) The Helm chart, pinned to the version in docs/DECISIONS.md.
+    - repoURL: https://argoproj.github.io/argo-helm
+      chart: argo-cd
+      targetRevision: 10.20.4
+      helm:
+        releaseName: argocd
+        valueFiles:
+          - $values/gitops/base/argocd/values.yaml
+          - $values/gitops/overlays/gcp/argocd/values.yaml
+    # 2) This Git repo, used only as the source of the values files above ($values).
+    - repoURL: https://github.com/RonnieBoi1996/cross-cloud-project.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      # Server-side apply: needed for large CRDs (Argo CD, ESO), harmless elsewhere.
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff: {duration: 10s, factor: 2, maxDuration: 3m}
