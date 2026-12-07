@@ -12,6 +12,19 @@ locals {
   network = data.terraform_remote_state.network.outputs
 }
 
+# The admin's SSO role (AdministratorAccess permission set), looked up by name
+# at plan time. This keeps the account ID out of this public repo, and makes
+# the admin a FIXED identity: the result is the same whether Terraform runs
+# on a laptop or in GitHub Actions.
+data "aws_iam_roles" "sso_admin" {
+  name_regex  = "^AWSReservedSSO_AdministratorAccess_"
+  path_prefix = "/aws-reserved/sso.amazonaws.com/"
+}
+
+locals {
+  admin_role_arn = one(data.aws_iam_roles.sso_admin.arns) # fails loudly if there isn't exactly one match
+}
+
 # -----------------------------------------------------------------------------
 # EKS cluster, built with the community EKS module
 # (version pinned in docs/DECISIONS.md).
@@ -34,10 +47,27 @@ module "eks" {
   endpoint_private_access      = true
 
   # --- Who may use kubectl (D1.5): EKS access entries ---
-  # The identity that creates the cluster (your SSO admin role) gets
-  # cluster-admin. More entries can be added later in `access_entries`.
+  # The admin's SSO role gets cluster-admin. It's named explicitly, NOT
+  # "whoever runs Terraform" (enable_cluster_creator_admin_permissions):
+  # with that setting, a CI run would swap the admin for the CI role.
+  # The key "cluster_creator" keeps the existing resource addresses (that
+  # role really did create the cluster), so this change doesn't replace anything.
   authentication_mode                      = "API"
-  enable_cluster_creator_admin_permissions = true
+  enable_cluster_creator_admin_permissions = false
+  access_entries = {
+    cluster_creator = {
+      principal_arn = local.admin_role_arn
+      policy_associations = {
+        admin = {
+          policy_arn   = "arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy"
+          access_scope = { type = "cluster" }
+        }
+      }
+    }
+  }
+
+  # Same reason for the KMS key that encrypts Secrets: fixed key administrator.
+  kms_key_administrators = [local.admin_role_arn]
 
   # --- Pod identity (D1.6): EKS Pod Identity ---
   # Pods get AWS roles through the Pod Identity agent add-on below.

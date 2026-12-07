@@ -223,6 +223,8 @@ There are still no pull secrets anywhere, but pulls don't go through Pod Identit
 - The Cluster Autoscaler chart was never released with app version 1.36, so chart `9.61.0` is used with `image.tag: v1.36.2` to match Kubernetes 1.36.
 - The GitHub repo secrets `AWS_DRIFT_ROLE_ARN` and `GCP_WIF_PROVIDER` are identifiers, not credentials. They're kept as secrets so the account ID and project number stay masked in public Actions logs.
 - All GitHub Actions are pinned to a full commit SHA, with the version in a comment.
+- GitHub OIDC tokens for this repo use the **immutable subject** `repo:<owner>@<owner-id>/<repo>@<repo-id>:<context>`. Every CI trust policy uses that prefix, and the GCP pool also checks the numeric `repository_id`.
+- **The EKS admin is a fixed identity:** the SSO `AdministratorAccess` role, looked up by name at plan time, holds the access entry and is the KMS key administrator. The module's "cluster creator" setting is off, because it uses whoever runs Terraform, and in CI that would have replaced the admin with the CI role. A PR plan caught this before any apply.
 
 #### Things found while researching versions (2026-12-06)
 
