@@ -20,6 +20,9 @@ spec:
             subject: https://github.com/RonnieBoi1996/cross-cloud-project/.github/workflows/image.yml@refs/heads/main
       ctlog:
         url: https://rekor.sigstore.dev
-      # Classic cosign signature format (D3.8b B): cosign v3 signs with
-      # --new-bundle-format=false until policy-controller supports v3 bundles.
-      signatureFormat: legacy
+      # Signature format: the CRD's default, "legacy" (classic cosign format),
+      # matching D3.8b B: cosign v3 signs with --new-bundle-format=false until
+      # policy-controller supports v3 bundles. Not written out here, because
+      # the public schema catalog used by CI's kubeconform predates the
+      # signatureFormat field. When switching to bundles, add
+      # `signatureFormat: bundle` and skip this kind in validate-gitops.sh.

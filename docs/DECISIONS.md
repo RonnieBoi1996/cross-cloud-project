@@ -263,6 +263,7 @@ There are still no pull secrets anywhere, but pulls don't go through Pod Identit
 - **No account ID in the repo:** the ECR rule in the ClusterImagePolicy uses `*.dkr.ecr.eu-west-1.amazonaws.com/ccp-weatherapp**`. In CI, the ECR address comes from a secret, so it's masked in the logs.
 - **ECR signature tags stay writable:** the repository is `IMMUTABLE_WITH_EXCLUSION`, with `sha256-*` excluded, because cosign's classic format adds signatures to the tag `sha256-<digest>.sig`. Artifact Registry has no exclusions. Each digest is signed once, so this only matters if a release is signed again.
 - **Digest file:** CI writes `gitops/base/weatherapp/image/kustomization.yaml`, a Kustomize component holding only the digest. Stage 4's app manifests use it.
+- The ClusterImagePolicy relies on the CRD's default signature format (`legacy`) instead of writing `signatureFormat: legacy`: CI's kubeconform uses a public schema catalog that predates that field.
 - The chart's post-delete cleanup job image (`cgr.dev/chainguard/kubectl`, tag `latest-dev` only) is pinned by digest.
 
 #### Things found while researching versions (2026-12-06)
