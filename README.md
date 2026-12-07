@@ -6,7 +6,7 @@ A Grafana stack on GCP (Mimir, Loki and Tempo) collects metrics, logs and traces
 
 It's a single-user learning project, and everything is built as code.
 
-> **Status:** Stage 2 (platform bootstrap) in progress.
+> **Status:** Stage 2 (platform bootstrap) done. Stage 3 (images and CI/CD) is next.
 
 ## Architecture at a glance
 
@@ -33,16 +33,16 @@ Every design decision is recorded in [docs/DECISIONS.md](docs/DECISIONS.md).
 ```
 terraform/
   aws/
-    00-bootstrap/   S3 bucket for Terraform state
+    00-bootstrap/   S3 bucket for Terraform state, GitHub CI roles
     10-network/     VPC, subnets, NAT
     20-cluster/     EKS cluster, node groups, OIDC
-    30-platform/    ECR, IAM roles, Secrets Manager, GitHub OIDC, DNS zone
+    30-platform/    IAM roles for cluster add-ons and CI (later: ECR, DNS zone)
     40-dns/         Route 53 failover records, health checks, failback latch
   gcp/
-    00-bootstrap/   GCP project and GCS bucket for Terraform state
+    00-bootstrap/   GCP project, GCS bucket for Terraform state, GitHub CI identities
     10-network/     VPC, subnets, Cloud NAT
     20-cluster/     GKE cluster, node pool, Workload Identity
-    30-platform/    Artifact Registry, telemetry buckets, Secret Manager
+    30-platform/    telemetry buckets, secret access (later: Artifact Registry)
   modules/          small shared modules, if any
 gitops/
   bootstrap/        Argo CD root applications, one per cluster
@@ -63,13 +63,24 @@ The two clouds never read each other's Terraform state.
 |---|---|---|
 | 0 | Preparation: decisions, versions, repo layout | done |
 | 1 | Foundation: state, networks, clusters, workload identity | done |
-| 2 | Platform: Argo CD, cert-manager, External Secrets, autoscaling | in progress |
+| 2 | Platform: Argo CD, cert-manager, External Secrets, autoscaling, Terraform in CI | done |
 | 3 | Images and CI/CD | – |
 | 4 | App, ingress and TLS | – |
 | 5 | Istio multi-cluster mesh | – |
 | 6 | Observability and alerting | – |
 | 7 | DNS failover and failback latch | – |
 | 8 | Game day and final docs | – |
+
+## Day-to-day operations
+
+| Task | How |
+|---|---|
+| Change infrastructure | Open a PR. The `terraform` workflow posts a read-only plan. After merge, approve the `apply` job in the GitHub environment `production`. Only `00-bootstrap` layers are applied locally. |
+| Change cluster add-ons | Edit `gitops/`, open a PR, merge. Argo CD syncs from `main` within about 3 minutes. |
+| Add or change a secret | `scripts/secret-put.sh ccp-<name>` writes the value to both clouds from a hidden prompt. Reference it from an `ExternalSecret` that uses the `ClusterSecretStore` `cloud-secrets`. |
+| Check that secrets match | Runs daily (`secrets-drift-check` workflow). Locally: `scripts/secrets-drift-check.sh`. |
+| Open the Argo CD UI | `kubectl --context ccp-aws -n argocd port-forward svc/argocd-server 8080:443` (use `ccp-gcp` for GKE). User `admin`; the password is in the Secret `argocd-initial-admin-secret`. |
+| Install Argo CD on a new cluster | `scripts/bootstrap-argocd.sh <aws\|gcp>` (one time only). |
 
 ## Prerequisites
 
@@ -97,4 +108,4 @@ Install these command-line tools (the versions are pinned in [docs/DECISIONS.md]
 ## Teardown
 
 Destroy layers in reverse stage order. Before destroying a VPC, delete any load balancers that Kubernetes created, or the destroy will hang.
-Detailed runbooks will be added in `docs/runbooks/` as each stage is built.
+See [docs/runbooks/teardown.md](docs/runbooks/teardown.md). It grows with each stage.
