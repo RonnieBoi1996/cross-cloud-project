@@ -25,20 +25,24 @@ spec:
   destination:
     server: https://kubernetes.default.svc
     namespace: cosign-system
-  # The controller fills in its own webhook TLS certificate and keeps the
-  # webhook rules up to date at runtime. Without these exceptions Argo CD
-  # would keep undoing those changes.
+  # The controller fills in its own webhook TLS certificate, keeps the
+  # webhook rules up to date, and adds an opt-out rule to the namespace
+  # selector (webhooks.knative.dev/exclude DoesNotExist) at runtime. Our
+  # opt-in rule (policy.sigstore.dev/include=true) stays in place. Without
+  # these exceptions Argo CD would keep undoing those changes.
   ignoreDifferences:
     - group: admissionregistration.k8s.io
       kind: MutatingWebhookConfiguration
       jqPathExpressions:
         - .webhooks[]?.clientConfig.caBundle
         - .webhooks[]?.rules
+        - .webhooks[]?.namespaceSelector
     - group: admissionregistration.k8s.io
       kind: ValidatingWebhookConfiguration
       jqPathExpressions:
         - .webhooks[]?.clientConfig.caBundle
         - .webhooks[]?.rules
+        - .webhooks[]?.namespaceSelector
     - kind: Secret
       name: webhook-certs
       jsonPointers:
