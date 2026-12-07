@@ -10,3 +10,17 @@ output "eso_role_arn" {
 output "cluster_autoscaler_role_arn" {
   value = aws_iam_role.cluster_autoscaler.arn
 }
+
+output "github_image_push_role_arn" {
+  description = "Stored in the image-release environment's AWS_IMAGE_PUSH_ROLE_ARN secret (masks the account ID in public logs)."
+  value       = aws_iam_role.github_image_push.arn
+}
+
+output "ecr_repository_url" {
+  description = "Stored in the image-release environment's AWS_ECR_REPOSITORY secret (contains the account ID)."
+  value       = aws_ecr_repository.weatherapp.repository_url
+}
+
+output "policy_controller_role_arn" {
+  value = aws_iam_role.policy_controller.arn
+}

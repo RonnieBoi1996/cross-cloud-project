@@ -226,6 +226,46 @@ There are still no pull secrets anywhere, but pulls don't go through Pod Identit
 - GitHub OIDC tokens for this repo use the **immutable subject** `repo:<owner>@<owner-id>/<repo>@<repo-id>:<context>`. Every CI trust policy uses that prefix, and the GCP pool also checks the numeric `repository_id`.
 - **The EKS admin is a fixed identity:** the SSO `AdministratorAccess` role, looked up by name at plan time, holds the access entry and is the KMS key administrator. The module's "cluster creator" setting is off, because it uses whoever runs Terraform, and in CI that would have replaced the admin with the CI role. A PR plan caught this before any apply.
 
+### Stage 3: Images and CI/CD (decided 2026-12-07)
+
+| # | Decision | Choice |
+|---|---|---|
+| 3.1 | Digest updates | CI commits the new image digest **straight to `main`** (no PR). |
+| 3.2 | Scanning and signing | **Trivy** scans and **cosign** signs every release. |
+| 3.3 | App source | The weather app source and Dockerfile live in **this repo**, under `app/`. |
+| 3.4 | GKE image pulls | The GKE node service account gets `artifactregistry.reader` on the **one repository** that holds the images (`ccp-images`), not on the whole project. |
+| 3.5 | CI push identities | Reuse the existing AWS GitHub OIDC provider (read only, as in D2.7) and the GCP pool `ccp-github`. Both trust **only** jobs in the GitHub environment `image-release`, which only `main` can use. |
+| 3.6 | Bypassing `main`'s protection | `main` moves from classic branch protection to a **repository ruleset** with the same rules. A **write deploy key** is the only bypass actor. Its private half is a secret of the `image-release` environment. This is a deliberate exception to "no static keys": the key can push only to this repo. |
+| 3.7 | cosign mode | **Keyless**: the certificate comes from Sigstore's Fulcio, based on the workflow's GitHub OIDC identity. Signatures are recorded in the public Rekor log. |
+| 3.8 | Enforcement | **Sigstore policy-controller** on both clusters. Opt-in per namespace (label `policy.sigstore.dev/include=true`). In those namespaces, images must be signed by `.github/workflows/image.yml` on `main`, and images no policy covers are refused. |
+| 3.8b | Signature format | cosign **v3** signs in the **classic format** (`--new-bundle-format=false --use-signing-config=false`), because policy-controller can't fully verify cosign v3 bundles yet ([policy-controller#1968](https://github.com/sigstore/policy-controller/pull/1968)). Drop the two flags and set `signatureFormat: bundle` once it can. cosign v2.6.6 was considered: it gives the same result but stays on the v2 maintenance line. |
+| 3.9 | Trivy gate | Fail on **CRITICAL or HIGH with a fix available** (`--ignore-unfixed`). Full results go to the repo's Security tab, which is public. Pull requests are scanned too, without pushing. |
+| 3.10 | EKS image pulls | Keep the managed `AmazonEC2ContainerRegistryReadOnly` on the node role. EKS system images (VPC CNI, kube-proxy, CoreDNS, Pod Identity agent) come from AWS-owned ECR repositories in other accounts. |
+| 3.11 | Registry settings | ECR `ccp-weatherapp` and Artifact Registry `ccp-images/weatherapp`. Tags are `git-<12-char commit>` and **immutable**. Manifests pin the **digest**. Retention: the **5** newest images with their signatures; untagged leftovers are deleted after 7 days. |
+
+#### Stage 3 versions (approved 2026-12-07)
+
+| Component | Version | Notes |
+|---|---|---|
+| Trivy | 0.77.0 | Official release binary, SHA-256 checked against the release's checksums file (`scripts/ci-install-trivy.sh`) |
+| cosign | v3.1.6 | Installed with `sigstore/cosign-installer` v4.1.4 |
+| policy-controller | v0.15.1 | Chart `sigstore/policy-controller` 0.10.8 (ships v0.13.1), image overridden and pinned by digest |
+| docker/setup-buildx-action | v4.4.1 | |
+| docker/build-push-action | v7.4.0 | |
+| aws-actions/amazon-ecr-login | v2.2.0 | |
+| github/codeql-action (upload-sarif) | v4.39.5 | The "v2.27.6" in the proposal was the CodeQL analysis bundle of the same release line, not the action. |
+| docker/login-action | v4.8.0 | Approved, but not used: Artifact Registry login is a plain `docker login` with a gcloud token. |
+
+#### Stage 3 notes
+- **Same digest in both registries:** the image is built once into a local OCI archive, scanned, and then copied byte for byte to both registries with `skopeo copy --preserve-digests`. The workflow fails if the two digests differ. Provenance and SBOM attachments are off, so the image is one plain manifest.
+- **The GitHub identity is the IAM principal on GCP:** Artifact Registry access is granted straight to the `image-release` principal of the `ccp-github` pool, with no Google service account.
+- **The policy-controller reads signatures with its own identity:** EKS Pod Identity role `ccp-aws-policy-controller` (read on `ccp-weatherapp` only) and Workload Identity principal `cosign-system/policy-controller-webhook` (reader on `ccp-images` only).
+- **No account ID in the repo:** the ECR rule in the ClusterImagePolicy uses `*.dkr.ecr.eu-west-1.amazonaws.com/ccp-weatherapp**`. In CI, the ECR address comes from a secret, so it's masked in the logs.
+- **ECR signature tags stay writable:** the repository is `IMMUTABLE_WITH_EXCLUSION`, with `sha256-*` excluded, because cosign's classic format adds signatures to the tag `sha256-<digest>.sig`. Artifact Registry has no exclusions. Each digest is signed once, so this only matters if a release is signed again.
+- **Digest file:** CI writes `gitops/base/weatherapp/image/kustomization.yaml`, a Kustomize component holding only the digest. Stage 4's app manifests use it.
+- The ClusterImagePolicy relies on the CRD's default signature format (`legacy`) instead of writing `signatureFormat: legacy`: CI's kubeconform uses a public schema catalog that predates that field.
+- The chart's post-delete cleanup job image (`cgr.dev/chainguard/kubectl`, tag `latest-dev` only) is pinned by digest.
+
 #### Things found while researching versions (2026-12-06)
 
 - **Istio charts have moved.** The old Google-hosted Helm URL is being removed in December 2026, so this project uses `blob.istio.io`. Istio 1.30 reaches end of life on 2026-12-16, which is why 1.32 was chosen.

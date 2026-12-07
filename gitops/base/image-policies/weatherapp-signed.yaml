@@ -1,0 +1,28 @@
+# Weather app images must carry a keyless cosign signature (D3.7) made by
+# THIS repo's image workflow running on main. Anything else is refused in
+# namespaces labelled policy.sigstore.dev/include=true.
+#
+# Each cluster's overlay adds the image pattern for its own registry.
+apiVersion: policy.sigstore.dev/v1beta1
+kind: ClusterImagePolicy
+metadata:
+  name: weatherapp-signed
+spec:
+  images: [] # filled in by the overlay
+  authorities:
+    - name: github-image-workflow
+      keyless:
+        url: https://fulcio.sigstore.dev
+        identities:
+          # The signing identity is GitHub's OIDC token for the workflow file
+          # on main. A fork or another branch produces a different identity.
+          - issuer: https://token.actions.githubusercontent.com
+            subject: https://github.com/RonnieBoi1996/cross-cloud-project/.github/workflows/image.yml@refs/heads/main
+      ctlog:
+        url: https://rekor.sigstore.dev
+      # Signature format: the CRD's default, "legacy" (classic cosign format),
+      # matching D3.8b B: cosign v3 signs with --new-bundle-format=false until
+      # policy-controller supports v3 bundles. Not written out here, because
+      # the public schema catalog used by CI's kubeconform predates the
+      # signatureFormat field. When switching to bundles, add
+      # `signatureFormat: bundle` and skip this kind in validate-gitops.sh.

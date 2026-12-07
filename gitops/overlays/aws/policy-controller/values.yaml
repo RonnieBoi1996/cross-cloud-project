@@ -1,0 +1,4 @@
+# aws-specific policy-controller values. Nothing differs yet: registry access
+# comes from the controller's own cloud identity (EKS Pod Identity role ccp-aws-policy-controller),
+# granted in terraform/aws/30-platform/images.tf.
+{}

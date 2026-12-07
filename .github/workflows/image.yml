@@ -1,0 +1,231 @@
+# Build, scan, sign and release the weather app image (Stage 3).
+#
+#   Pull request (app/ changed):  build and Trivy-scan only. Nothing is pushed.
+#   Push to main (app/ changed):  build ONCE, scan, push the SAME bytes to ECR
+#                                 and Artifact Registry (identical digest),
+#                                 sign both with cosign (keyless), verify the
+#                                 signatures, then commit the new digest to main.
+#
+# Decisions: D3.1 (CI commits the digest straight to main), D3.2 (Trivy +
+# cosign), D3.6 (deploy key that may bypass main's ruleset), D3.7 (keyless),
+# D3.8b (classic signature format), D3.9 (Trivy gate), D3.11 (tags git-<sha>).
+#
+# The repo and its logs are public: the ECR address contains the AWS account
+# ID, so it comes from a secret and GitHub masks it as *** in the logs.
+name: image
+
+# Only changes under app/ start a build. Editing this workflow alone doesn't
+# (use "Run workflow" on main to release after such a change).
+on:
+  pull_request:
+    branches: [main]
+    paths: ["app/**"]
+  push:
+    branches: [main]
+    # The digest commit only touches gitops/, so it can't trigger this workflow again.
+    paths: ["app/**"]
+  workflow_dispatch: {} # manual release from main
+
+permissions:
+  contents: read
+
+# One release at a time; never cancel a release halfway through.
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  TRIVY_VERSION: "0.77.0"
+  COSIGN_VERSION: "v3.1.6"
+  IMAGE_NAME: weatherapp
+  AR_REPOSITORY: europe-west1-docker.pkg.dev/ccp-roncohen/ccp-images
+  # The signer identity that cosign checks, and that the clusters' policy requires.
+  SIGNER: https://github.com/${{ github.repository }}/.github/workflows/image.yml@refs/heads/main
+  OIDC_ISSUER: https://token.actions.githubusercontent.com
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Pull requests: build and scan, so problems show up before the merge.
+  # ---------------------------------------------------------------------------
+  scan:
+    name: build + scan (no push)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      security-events: write # upload Trivy results to the Security tab
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build to a local file (OCI archive)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: app
+          platforms: linux/amd64
+          outputs: type=oci,dest=${{ runner.temp }}/image.tar
+          provenance: false
+          sbom: false
+
+      - name: Install Trivy (checksum verified)
+        run: scripts/ci-install-trivy.sh "$TRIVY_VERSION"
+
+      - name: Trivy gate (fail on fixable CRITICAL/HIGH)
+        run: |
+          trivy image --input "$RUNNER_TEMP/image.tar" \
+            --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 --no-progress
+
+      - name: Trivy report for the Security tab (never fails)
+        if: always()
+        run: |
+          trivy image --input "$RUNNER_TEMP/image.tar" \
+            --format sarif --output "$RUNNER_TEMP/trivy.sarif" --exit-code 0 --no-progress
+
+      - name: Upload the report
+        if: always() && hashFiles(format('{0}/trivy.sarif', runner.temp)) != ''
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: ${{ runner.temp }}/trivy.sarif
+          category: trivy-weatherapp
+
+  # ---------------------------------------------------------------------------
+  # main: build once, scan, push to both registries, sign, verify, commit digest.
+  # ---------------------------------------------------------------------------
+  release:
+    name: build + scan + push + sign
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    # Only main may use this environment. Its secrets: AWS_IMAGE_PUSH_ROLE_ARN,
+    # AWS_ECR_REPOSITORY and IMAGE_DEPLOY_KEY. The cloud push identities trust
+    # ONLY jobs in this environment.
+    environment: image-release
+    permissions:
+      contents: read
+      id-token: write        # cloud logins and keyless signing
+      security-events: write # upload Trivy results
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Image tag
+        id: tag
+        run: echo "tag=git-${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+
+      # --- 1. Build once, to a local file. --------------------------------
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build to a local file (OCI archive)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: app
+          platforms: linux/amd64
+          outputs: type=oci,dest=${{ runner.temp }}/image.tar
+          # One plain image manifest, so both registries get exactly the same digest.
+          provenance: false
+          sbom: false
+
+      # --- 2. Scan before anything leaves the runner. ---------------------
+      - name: Install Trivy (checksum verified)
+        run: scripts/ci-install-trivy.sh "$TRIVY_VERSION"
+
+      - name: Trivy report for the Security tab
+        run: |
+          trivy image --input "$RUNNER_TEMP/image.tar" \
+            --format sarif --output "$RUNNER_TEMP/trivy.sarif" --exit-code 0 --no-progress
+
+      - name: Upload the report
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: ${{ runner.temp }}/trivy.sarif
+          category: trivy-weatherapp
+
+      - name: Trivy gate (fail on fixable CRITICAL/HIGH)
+        run: |
+          trivy image --input "$RUNNER_TEMP/image.tar" \
+            --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 --no-progress
+
+      # --- 3. Log in to both registries (OIDC, no stored keys). -----------
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.AWS_IMAGE_PUSH_ROLE_ARN }}
+          aws-region: eu-west-1
+
+      - uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2.2.0
+        with:
+          mask-password: "true"
+
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          # No service account: the GitHub identity itself has writer on ccp-images.
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          project_id: ccp-roncohen
+
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - name: Log in to Artifact Registry
+        run: |
+          gcloud auth print-access-token \
+            | docker login -u oauth2accesstoken --password-stdin https://europe-west1-docker.pkg.dev
+
+      # --- 4. Push the same bytes to both registries. ---------------------
+      # skopeo (preinstalled on the runner) copies the archive without
+      # re-compressing anything, so the digest is identical in both.
+      - name: Push to ECR and Artifact Registry
+        id: push
+        env:
+          ECR_REPOSITORY: ${{ secrets.AWS_ECR_REPOSITORY }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          skopeo --version
+          ecr_ref="$ECR_REPOSITORY:$TAG"
+          ar_ref="$AR_REPOSITORY/$IMAGE_NAME:$TAG"
+          skopeo copy --preserve-digests "oci-archive:$RUNNER_TEMP/image.tar" "docker://$ecr_ref"
+          skopeo copy --preserve-digests "oci-archive:$RUNNER_TEMP/image.tar" "docker://$ar_ref"
+          ecr_digest="$(skopeo inspect --format '{{.Digest}}' "docker://$ecr_ref")"
+          ar_digest="$(skopeo inspect --format '{{.Digest}}' "docker://$ar_ref")"
+          echo "ECR digest: $ecr_digest"
+          echo "AR  digest: $ar_digest"
+          if [[ "$ecr_digest" != "$ar_digest" ]]; then
+            echo "::error::Digests differ between the registries"; exit 1
+          fi
+          echo "digest=$ecr_digest" >> "$GITHUB_OUTPUT"
+
+      # --- 5. Sign (keyless) and verify, in both registries. --------------
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: ${{ env.COSIGN_VERSION }}
+
+      - name: Sign and verify
+        env:
+          ECR_REPOSITORY: ${{ secrets.AWS_ECR_REPOSITORY }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          set -euo pipefail
+          for ref in "$ECR_REPOSITORY@$DIGEST" "$AR_REPOSITORY/$IMAGE_NAME@$DIGEST"; do
+            # Classic signature format until policy-controller supports
+            # cosign v3 bundles (D3.8b B). The certificate comes from Sigstore's
+            # Fulcio, based on this job's GitHub OIDC identity; no key is stored.
+            cosign sign --yes --new-bundle-format=false --use-signing-config=false "$ref"
+            cosign verify --new-bundle-format=false \
+              --certificate-identity "$SIGNER" --certificate-oidc-issuer "$OIDC_ISSUER" \
+              "$ref" > /dev/null
+            echo "signed and verified: ${ref##*/}"
+          done
+
+      # --- 6. Commit the new digest to main (D3.1). -----------------------
+      # The deploy key is the only actor allowed to bypass main's ruleset (D3.6).
+      - name: Check out main with the deploy key
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          path: release-repo
+          ssh-key: ${{ secrets.IMAGE_DEPLOY_KEY }}
+          persist-credentials: true
+
+      - name: Commit the digest
+        working-directory: release-repo
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: ../scripts/ci-commit-digest.sh "$DIGEST" "$TAG" "$GITHUB_SHA"
