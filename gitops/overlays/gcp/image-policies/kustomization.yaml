@@ -1,0 +1,12 @@
+# GCP: images in Artifact Registry repository ccp-images.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../base/image-policies
+patches:
+  - target: {kind: ClusterImagePolicy, name: weatherapp-signed}
+    patch: |-
+      - op: replace
+        path: /spec/images
+        value:
+          - glob: "europe-west1-docker.pkg.dev/ccp-roncohen/ccp-images/**"

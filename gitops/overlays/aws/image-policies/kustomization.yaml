@@ -1,0 +1,13 @@
+# AWS: images in ECR. The account ID is a wildcard so it stays out of this
+# public repo ("*" matches anything except "/", "**" matches anything).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../base/image-policies
+patches:
+  - target: {kind: ClusterImagePolicy, name: weatherapp-signed}
+    patch: |-
+      - op: replace
+        path: /spec/images
+        value:
+          - glob: "*.dkr.ecr.eu-west-1.amazonaws.com/ccp-weatherapp**"

@@ -1,0 +1,56 @@
+# Sigstore policy-controller on the aws cluster (D3.8): chart 0.10.8,
+# controller v0.15.1 (image pinned in gitops/base/policy-controller/values.yaml).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: policy-controller
+  namespace: argocd
+  finalizers:
+    # Deleting this Application also deletes the resources it created.
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  sources:
+    - repoURL: https://sigstore.github.io/helm-charts
+      chart: policy-controller
+      targetRevision: 0.10.8
+      helm:
+        releaseName: policy-controller
+        valueFiles:
+          - $values/gitops/base/policy-controller/values.yaml
+          - $values/gitops/overlays/aws/policy-controller/values.yaml
+    - repoURL: https://github.com/RonnieBoi1996/cross-cloud-project.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: cosign-system
+  # The controller fills in its own webhook TLS certificate and keeps the
+  # webhook rules up to date at runtime. Without these exceptions Argo CD
+  # would keep undoing those changes.
+  ignoreDifferences:
+    - group: admissionregistration.k8s.io
+      kind: MutatingWebhookConfiguration
+      jqPathExpressions:
+        - .webhooks[]?.clientConfig.caBundle
+        - .webhooks[]?.rules
+    - group: admissionregistration.k8s.io
+      kind: ValidatingWebhookConfiguration
+      jqPathExpressions:
+        - .webhooks[]?.clientConfig.caBundle
+        - .webhooks[]?.rules
+    - kind: Secret
+      name: webhook-certs
+      jsonPointers:
+        - /data
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+      - RespectIgnoreDifferences=true
+    retry:
+      limit: 5
+      backoff: {duration: 10s, factor: 2, maxDuration: 3m}

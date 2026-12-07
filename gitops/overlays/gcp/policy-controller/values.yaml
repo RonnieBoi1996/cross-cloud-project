@@ -1,0 +1,4 @@
+# gcp-specific policy-controller values. Nothing differs yet: registry access
+# comes from the controller's own cloud identity (Workload Identity, reader on ccp-images),
+# granted in terraform/gcp/30-platform/images.tf.
+{}

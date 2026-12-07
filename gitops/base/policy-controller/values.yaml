@@ -1,0 +1,41 @@
+# Sigstore policy-controller (D3.8): refuses pods whose images aren't signed
+# by this repo's image workflow on main. Shared by both clusters.
+#
+# Chart 0.10.8 ships controller v0.13.1. We run v0.15.1 (approved version
+# table), pinned by digest:
+#   crane digest ghcr.io/sigstore/policy-controller/policy-controller:v0.15.1
+webhook:
+  image:
+    repository: ghcr.io/sigstore/policy-controller/policy-controller
+    version: sha256:0492bb264fb1d9bdc8e3f343ef542cc85b7dd7c7fd8d9524b453c2bd31a1d128
+
+  # Only namespaces labelled policy.sigstore.dev/include=true are checked
+  # (chart default, kept explicit). Argo CD, cert-manager and the other
+  # add-ons are never affected.
+  namespaceSelector:
+    matchExpressions:
+      - key: policy.sigstore.dev/include
+        operator: In
+        values: ["true"]
+
+  # Inside a checked namespace, an image that no ClusterImagePolicy covers
+  # is refused. Only our own app runs in those namespaces.
+  configData:
+    no-match-policy: deny
+
+  # Small nodes: one replica is enough for a single-user project. If the
+  # webhook is down, new pods in checked namespaces can't start
+  # (failurePolicy: Fail); everything else keeps working.
+  replicaCount: 1
+  podDisruptionBudget:
+    enabled: false
+  resources:
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {cpu: 200m, memory: 256Mi}
+
+# Runs only when the chart is uninstalled (a post-delete hook). The chart's
+# default tag "latest-dev" is replaced by a pinned digest.
+leasescleanup:
+  image:
+    repository: cgr.dev/chainguard/kubectl
+    version: latest-dev@sha256:037db00ebe663c935017c4f6b393fa337d01ba75e789ef497731e1379f589079
