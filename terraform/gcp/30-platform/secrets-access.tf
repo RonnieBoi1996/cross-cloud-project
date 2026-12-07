@@ -18,6 +18,19 @@ variable "github_repository" {
   default     = "RonnieBoi1996/cross-cloud-project"
 }
 
+variable "github_subject_prefix" {
+  description = <<-EOT
+    Start of the "sub" claim in this repo's GitHub OIDC tokens. GitHub uses the
+    *immutable* format, with numeric owner and repo IDs:
+      repo:<owner>@<owner-id>/<repo>@<repo-id>:<context>
+    If the repo were deleted and recreated under the same name, the IDs would
+    change and old trust would stop matching, which is safer than names alone.
+    Check: gh api repos/<owner>/<repo>/actions/oidc/customization/sub
+  EOT
+  type        = string
+  default     = "repo:RonnieBoi1996@173453917/cross-cloud-project@1485486384"
+}
+
 locals {
   secret_name_prefix = "projects/${data.google_project.this.number}/secrets/${var.secret_prefix}"
   secret_condition   = "resource.name.startsWith(\"${local.secret_name_prefix}\")"
@@ -50,7 +63,7 @@ locals {
 
 # The drift check runs on main only (scheduled and manual runs), just like the AWS side.
 locals {
-  github_main_principal = "principal://iam.googleapis.com/${local.github_pool_name}/subject/repo:${var.github_repository}:ref:refs/heads/main"
+  github_main_principal = "principal://iam.googleapis.com/${local.github_pool_name}/subject/${var.github_subject_prefix}:ref:refs/heads/main"
 }
 
 # Read ccp-* secret values...

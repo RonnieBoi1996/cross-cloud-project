@@ -19,6 +19,19 @@ variable "github_repository" {
   default     = "RonnieBoi1996/cross-cloud-project"
 }
 
+variable "github_subject_prefix" {
+  description = <<-EOT
+    Start of the "sub" claim in this repo's GitHub OIDC tokens. GitHub uses the
+    *immutable* format, with numeric owner and repo IDs:
+      repo:<owner>@<owner-id>/<repo>@<repo-id>:<context>
+    If the repo were deleted and recreated under the same name, the IDs would
+    change and old trust would stop matching, which is safer than names alone.
+    Check: gh api repos/<owner>/<repo>/actions/oidc/customization/sub
+  EOT
+  type        = string
+  default     = "repo:RonnieBoi1996@173453917/cross-cloud-project@1485486384"
+}
+
 data "aws_iam_openid_connect_provider" "github" {
   url = "https://token.actions.githubusercontent.com"
 }
@@ -29,8 +42,8 @@ data "aws_iam_openid_connect_provider" "github" {
 #   repo:<repo>:environment:production    a job in the protected environment
 data "aws_iam_policy_document" "github_trust" {
   for_each = {
-    plan  = ["repo:${var.github_repository}:pull_request", "repo:${var.github_repository}:ref:refs/heads/main"]
-    apply = ["repo:${var.github_repository}:environment:production"]
+    plan  = ["${var.github_subject_prefix}:pull_request", "${var.github_subject_prefix}:ref:refs/heads/main"]
+    apply = ["${var.github_subject_prefix}:environment:production"]
   }
 
   statement {

@@ -19,6 +19,19 @@ variable "github_repository" {
   default     = "RonnieBoi1996/cross-cloud-project"
 }
 
+variable "github_subject_prefix" {
+  description = <<-EOT
+    Start of the "sub" claim in this repo's GitHub OIDC tokens. GitHub uses the
+    *immutable* format, with numeric owner and repo IDs:
+      repo:<owner>@<owner-id>/<repo>@<repo-id>:<context>
+    If the repo were deleted and recreated under the same name, the IDs would
+    change and old trust would stop matching, which is safer than names alone.
+    Check: gh api repos/<owner>/<repo>/actions/oidc/customization/sub
+  EOT
+  type        = string
+  default     = "repo:RonnieBoi1996@173453917/cross-cloud-project@1485486384"
+}
+
 resource "google_iam_workload_identity_pool" "github" {
   project                   = google_project.this.project_id
   workload_identity_pool_id = "ccp-github"
@@ -43,15 +56,17 @@ resource "google_iam_workload_identity_pool_provider" "github" {
     "google.subject"       = "assertion.sub"
     "attribute.repository" = "assertion.repository"
     "attribute.ref"        = "assertion.ref"
+    "attribute.repo_id"    = "assertion.repository_id"
   }
 
   # Hard gate: tokens from any other repository are rejected outright.
-  attribute_condition = "assertion.repository == \"${var.github_repository}\""
+  # Matched on the immutable numeric repo ID (the last number in the subject prefix).
+  attribute_condition = "assertion.repository_id == \"${element(split("@", var.github_subject_prefix), 2)}\""
 }
 
 locals {
   # principal://.../subject/<GitHub "sub" claim>
-  github_subject_prefix = "principal://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/subject/repo:${var.github_repository}"
+  github_subject_prefix = "principal://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/subject/${var.github_subject_prefix}"
 
   # Fixed keys (pr, main) because for_each keys must be known at plan time,
   # and the pool name only exists after apply.
