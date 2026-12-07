@@ -71,6 +71,10 @@ jobs:
       - name: Install Trivy (checksum verified)
         run: scripts/ci-install-trivy.sh "$TRIVY_VERSION"
 
+      # Start the image and require /health to answer, before anything else.
+      - name: Smoke test (/health)
+        run: scripts/ci-smoke-test.sh "$RUNNER_TEMP/image.tar"
+
       # Trivy reads an OCI layout as a directory, not as a tar file.
       - name: Unpack the archive for Trivy
         run: mkdir -p "$RUNNER_TEMP/oci" && tar -xf "$RUNNER_TEMP/image.tar" -C "$RUNNER_TEMP/oci"
@@ -131,6 +135,10 @@ jobs:
       # --- 2. Scan before anything leaves the runner. ---------------------
       - name: Install Trivy (checksum verified)
         run: scripts/ci-install-trivy.sh "$TRIVY_VERSION"
+
+      # Start the image and require /health to answer, before anything else.
+      - name: Smoke test (/health)
+        run: scripts/ci-smoke-test.sh "$RUNNER_TEMP/image.tar"
 
       # Trivy reads an OCI layout as a directory, not as a tar file.
       - name: Unpack the archive for Trivy

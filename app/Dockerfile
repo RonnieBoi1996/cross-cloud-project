@@ -1,7 +1,10 @@
 # Name: Ron
 # Reviewer: Tomer
 
-FROM python:3.10-slim
+# Python 3.13 (D3.12): 3.10 reached end of life in October 2026 and its image
+# no longer gets Debian security updates. Pinned by digest, so every build
+# starts from exactly the same base; bump the digest to pick up new patches.
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
 
 WORKDIR /app
 

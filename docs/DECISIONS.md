@@ -242,6 +242,7 @@ There are still no pull secrets anywhere, but pulls don't go through Pod Identit
 | 3.9 | Trivy gate | Fail on **CRITICAL or HIGH with a fix available** (`--ignore-unfixed`). Full results go to the repo's Security tab, which is public. Pull requests are scanned too, without pushing. |
 | 3.10 | EKS image pulls | Keep the managed `AmazonEC2ContainerRegistryReadOnly` on the node role. EKS system images (VPC CNI, kube-proxy, CoreDNS, Pod Identity agent) come from AWS-owned ECR repositories in other accounts. |
 | 3.11 | Registry settings | ECR `ccp-weatherapp` and Artifact Registry `ccp-images/weatherapp`. Tags are `git-<12-char commit>` and **immutable**. Manifests pin the **digest**. Retention: the **5** newest images with their signatures; untagged leftovers are deleted after 7 days. |
+| 3.12 | App base image | **`python:3.13-slim`, pinned by digest** (was `python:3.10-slim`, end of life October 2026, which left 10 fixable HIGH Debian CVEs). `pymongo` 4.20.2, and `dnspython` pinned to 2.9.2 (2 HIGH CVEs in 2.8.0). The 3.12+ images no longer ship setuptools/wheel, which removes 2 more findings. CI also smoke-tests `/health` on every build, before anything is pushed. |
 
 #### Stage 3 versions (approved 2026-12-07)
 
