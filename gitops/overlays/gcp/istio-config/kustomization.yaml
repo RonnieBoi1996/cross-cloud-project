@@ -3,7 +3,7 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - ../../../base/istio-config
-  - remote-reader.yaml
+  - reader-token.yaml
   - cross-network-gateway.yaml
 patches:
   - target: {kind: Namespace, name: istio-system}
