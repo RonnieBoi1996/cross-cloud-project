@@ -6,7 +6,7 @@ A Grafana stack on GCP (Mimir, Loki and Tempo) collects metrics, logs and traces
 
 It's a single-user learning project, and everything is built as code.
 
-> **Status:** Stage 4 (app, ingress and TLS) done. Stage 5 (Istio multi-cluster mesh) is next.
+> **Status:** Stage 5 (Istio multi-cluster mesh) done. Stage 6 (observability and alerting) is next.
 
 ## Architecture at a glance
 
@@ -66,7 +66,7 @@ The two clouds never read each other's Terraform state.
 | 2 | Platform: Argo CD, cert-manager, External Secrets, autoscaling, Terraform in CI | done |
 | 3 | Images and CI/CD | done |
 | 4 | App, ingress and TLS | done |
-| 5 | Istio multi-cluster mesh | – |
+| 5 | Istio multi-cluster mesh | done |
 | 6 | Observability and alerting | – |
 | 7 | DNS failover and failback latch | – |
 | 8 | Game day and final docs | – |
