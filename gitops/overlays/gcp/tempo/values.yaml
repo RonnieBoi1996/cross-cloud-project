@@ -1,0 +1,38 @@
+# Tempo on GCP (fixed design): one pod (single binary), traces in GCS,
+# 7-day retention, no multi-tenancy. Receives OTLP from both clusters' Alloy.
+tempo:
+  multitenancyEnabled: false
+  reportingEnabled: false
+  retention: 168h # 7 days; the bucket's 8-day lifecycle rule is a backstop
+  server:
+    http_listen_port: 3200
+    log_level: info
+  storage:
+    trace:
+      backend: gcs
+      gcs:
+        bucket_name: ccp-roncohen-gcp-tempo
+      wal:
+        path: /var/tempo/wal
+  # Alloy sends OTLP. (The chart can't drop its default Jaeger receivers;
+  # they stay unused, inside the mesh, behind the AuthorizationPolicy.)
+  receivers:
+    otlp:
+      protocols:
+        grpc: {endpoint: "0.0.0.0:4317"}
+        http: {endpoint: "0.0.0.0:4318"}
+  resources:
+    requests: {cpu: 500m, memory: 1Gi}
+    limits: {memory: 2Gi}
+
+serviceAccount:
+  name: tempo # the GCS bucket's Workload Identity binding expects this name
+
+persistence:
+  enabled: true # WAL survives a pod restart
+  size: 10Gi
+
+podAnnotations:
+  # Istio merges Tempo's metrics into the sidecar's scrape endpoint.
+  prometheus.io/scrape: "true"
+  prometheus.io/port: "3200"

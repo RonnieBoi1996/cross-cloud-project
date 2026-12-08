@@ -1,0 +1,12 @@
+# Mimir on GCP (D6.2): our own manifests, because the mimir-distributed
+# chart has no monolithic mode.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: observability
+resources:
+  - service.yaml
+  - statefulset.yaml
+configMapGenerator:
+  # The name gets a content hash, so a config change rolls the pod.
+  - name: mimir-config
+    files: [mimir.yaml]

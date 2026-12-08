@@ -1,5 +1,5 @@
-# The weather app (D4.5-D4.7). Stateless: no database, cache or tracing
-# backend is configured, so those features stay off.
+# The weather app (D4.5-D4.7). Stateless: no database or cache is
+# configured, so those features stay off. Tracing goes to Alloy (Stage 6).
 # No "replicas" field: the HorizontalPodAutoscaler owns the replica count.
 apiVersion: apps/v1
 kind: Deployment
@@ -13,6 +13,10 @@ spec:
   template:
     metadata:
       labels: {app: weatherapp}
+      annotations:
+        # Alloy scrapes the app's own metrics (Stage 6).
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9100"
     spec:
       automountServiceAccountToken: false # the app never calls the Kubernetes API
       securityContext:
@@ -40,6 +44,11 @@ spec:
           env:
             - {name: GUNICORN_WORKERS, value: "2"}
             - {name: APP_ENV, value: unknown} # set per cloud by the overlay
+            # Traces (Stage 6, D4.7): OTLP over HTTP to this cluster's Alloy,
+            # 100 % sampled (fixed design). Alloy adds the cluster name.
+            - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://alloy.observability.svc.cluster.local:4318"}
+            - {name: OTEL_SERVICE_NAME, value: weatherapp}
+            - {name: OTEL_TRACES_SAMPLER, value: parentbased_always_on}
           envFrom:
             - secretRef: {name: weatherapp-secrets}
           resources:

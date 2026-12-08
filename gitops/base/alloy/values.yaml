@@ -1,0 +1,281 @@
+# Grafana Alloy, the collector on both clusters (D6.1). One pod per cluster:
+#   metrics  scrapes pods annotated prometheus.io/scrape (app, Envoy, Istio,
+#            kube-state-metrics, node-exporter) and each node's cAdvisor,
+#            then remote-writes to Mimir with a disk WAL (the buffer).
+#   logs     tails every pod's log through the Kubernetes API, sends to Loki.
+#   traces   receives OTLP from the app (4317 gRPC / 4318 HTTP), sends to Tempo.
+# The same config runs on both clusters; CLUSTER (set per overlay) labels
+# everything. On AWS the Mimir/Loki/Tempo names resolve through the mesh to
+# GCP's east-west gateway (Stage 5); on GCP they are local.
+controller:
+  type: deployment
+  replicas: 1
+  podAnnotations:
+    # Istio merges Alloy's own metrics into the sidecar's scrape endpoint.
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "12345"
+  volumes:
+    extra:
+      # The buffer: remote-write WAL and queues. On the node's disk, so it
+      # survives a GCP outage (not a restart of this pod).
+      - name: alloy-data
+        emptyDir: {sizeLimit: 5Gi}
+
+serviceAccount:
+  name: alloy # the mesh identity cluster.local/ns/observability/sa/alloy
+
+rbac:
+  # Narrower than the chart's default (which reads every Secret and
+  # ConfigMap): discovery, pod logs and node metrics only.
+  rules:
+    - apiGroups: ["", "discovery.k8s.io"]
+      resources: [endpoints, endpointslices, pods, services, namespaces]
+      verbs: [get, list, watch]
+    - apiGroups: [""]
+      resources: [pods/log]
+      verbs: [get, list, watch]
+  clusterRules:
+    - apiGroups: [""]
+      resources: [nodes, nodes/metrics]
+      verbs: [get, list, watch]
+    - nonResourceURLs: [/metrics, /metrics/cadvisor]
+      verbs: [get]
+
+alloy:
+  storagePath: /var/lib/alloy/data
+  mounts:
+    extra:
+      - name: alloy-data
+        mountPath: /var/lib/alloy/data
+  extraPorts:
+    - {name: grpc-otlp, port: 4317, targetPort: 4317, protocol: TCP}
+    - {name: http-otlp, port: 4318, targetPort: 4318, protocol: TCP}
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 1Gi}
+  configMap:
+    content: |
+      logging {
+        level  = "info"
+        format = "logfmt"
+      }
+
+      // ---------------------------------------------------------------
+      // Discovery
+      // ---------------------------------------------------------------
+      discovery.kubernetes "pods" {
+        role = "pod"
+      }
+
+      discovery.kubernetes "nodes" {
+        role = "node"
+      }
+
+      // ---------------------------------------------------------------
+      // Metrics
+      // ---------------------------------------------------------------
+      // Pods that ask to be scraped (prometheus.io/* annotations).
+      discovery.relabel "annotated_pods" {
+        targets = discovery.kubernetes.pods.targets
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_annotation_prometheus_io_scrape"]
+          regex         = "true"
+          action        = "keep"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_phase"]
+          regex         = "Running"
+          action        = "keep"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_ip", "__meta_kubernetes_pod_annotation_prometheus_io_port"]
+          regex         = "(.+);(\\d+)"
+          replacement   = "$1:$2"
+          target_label  = "__address__"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_annotation_prometheus_io_path"]
+          regex         = "(.+)"
+          target_label  = "__metrics_path__"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          target_label  = "namespace"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_name"]
+          target_label  = "pod"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_label_app_kubernetes_io_name", "__meta_kubernetes_pod_label_app"]
+          separator     = ""
+          target_label  = "app"
+        }
+      }
+
+      prometheus.scrape "pods" {
+        targets         = discovery.relabel.annotated_pods.output
+        scrape_interval = "30s"
+        // kube-state-metrics reports the namespace/pod it describes: keep
+        // those instead of renaming them to exported_namespace/exported_pod.
+        honor_labels    = true
+        forward_to      = [prometheus.remote_write.mimir.receiver]
+      }
+
+      // Container CPU/memory from each node's kubelet (cAdvisor).
+      discovery.relabel "cadvisor" {
+        targets = discovery.kubernetes.nodes.targets
+
+        rule {
+          replacement  = "/metrics/cadvisor"
+          target_label = "__metrics_path__"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_node_name"]
+          target_label  = "node"
+        }
+      }
+
+      prometheus.scrape "cadvisor" {
+        targets           = discovery.relabel.cadvisor.output
+        scheme            = "https"
+        scrape_interval   = "30s"
+        bearer_token_file = "/var/run/secrets/kubernetes.io/serviceaccount/token"
+        // Kubelet serving certificates are self-signed on both clouds.
+        tls_config {
+          insecure_skip_verify = true
+        }
+        forward_to = [prometheus.relabel.cadvisor.receiver]
+      }
+
+      // Keep only the cAdvisor series the dashboards and alerts use.
+      prometheus.relabel "cadvisor" {
+        rule {
+          source_labels = ["__name__"]
+          regex         = "container_(cpu_usage_seconds_total|memory_working_set_bytes|network_receive_bytes_total|network_transmit_bytes_total)"
+          action        = "keep"
+        }
+        forward_to = [prometheus.remote_write.mimir.receiver]
+      }
+
+      prometheus.remote_write "mimir" {
+        external_labels = {
+          cluster = sys.env("CLUSTER"),
+        }
+        endpoint {
+          url = "http://mimir.observability.svc.cluster.local:8080/api/v1/push"
+          queue_config {
+            capacity             = 10000
+            max_samples_per_send = 2000
+          }
+        }
+        // Samples not yet sent stay in the WAL (on alloy-data) for up to 8 h,
+        // so a GCP or mesh outage shorter than that loses nothing.
+        wal {
+          truncate_frequency = "15m"
+          max_keepalive_time = "8h"
+        }
+      }
+
+      // ---------------------------------------------------------------
+      // Logs
+      // ---------------------------------------------------------------
+      discovery.relabel "pod_logs" {
+        targets = discovery.kubernetes.pods.targets
+
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          target_label  = "namespace"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_name"]
+          target_label  = "pod"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_container_name"]
+          target_label  = "container"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_label_app_kubernetes_io_name", "__meta_kubernetes_pod_label_app"]
+          separator     = ""
+          target_label  = "app"
+        }
+      }
+
+      loki.source.kubernetes "pods" {
+        targets    = discovery.relabel.pod_logs.output
+        forward_to = [loki.process.pods.receiver]
+      }
+
+      loki.process "pods" {
+        stage.static_labels {
+          values = {
+            cluster = sys.env("CLUSTER"),
+          }
+        }
+        // weatherapp lines start with the level: "INFO app: ...".
+        stage.regex {
+          expression = "^(?P<level>DEBUG|INFO|WARNING|ERROR|CRITICAL) "
+        }
+        stage.labels {
+          values = {
+            level = "",
+          }
+        }
+        forward_to = [loki.write.loki.receiver]
+      }
+
+      loki.write "loki" {
+        endpoint {
+          url = "http://loki.observability.svc.cluster.local:3100/loki/api/v1/push"
+        }
+      }
+
+      // ---------------------------------------------------------------
+      // Traces
+      // ---------------------------------------------------------------
+      otelcol.receiver.otlp "default" {
+        grpc {
+          endpoint = "0.0.0.0:4317"
+        }
+        http {
+          endpoint = "0.0.0.0:4318"
+        }
+        output {
+          traces = [otelcol.processor.transform.cluster.input]
+        }
+      }
+
+      // Tag every span with the cluster it came from.
+      otelcol.processor.transform "cluster" {
+        trace_statements {
+          context    = "resource"
+          statements = [string.format("set(attributes[\"k8s.cluster.name\"], \"%s\")", sys.env("CLUSTER"))]
+        }
+        output {
+          traces = [otelcol.processor.batch.default.input]
+        }
+      }
+
+      otelcol.processor.batch "default" {
+        output {
+          traces = [otelcol.exporter.otlp.tempo.input]
+        }
+      }
+
+      otelcol.exporter.otlp "tempo" {
+        client {
+          endpoint = "tempo.observability.svc.cluster.local:4317"
+          // Plain gRPC here: the Istio sidecar adds mTLS on the way out.
+          tls {
+            insecure = true
+          }
+        }
+        sending_queue {
+          queue_size = 5000
+        }
+        retry_on_failure {
+          max_elapsed_time = "30m"
+        }
+      }

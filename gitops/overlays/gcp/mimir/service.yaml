@@ -1,0 +1,18 @@
+# Port names tell Istio the protocol (http-, grpc-).
+apiVersion: v1
+kind: Service
+metadata:
+  name: mimir
+  namespace: observability
+  labels: {app.kubernetes.io/name: mimir}
+spec:
+  selector: {app.kubernetes.io/name: mimir}
+  ports:
+    - {name: http, port: 8080, targetPort: http}
+    - {name: grpc, port: 9095, targetPort: grpc}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: mimir # the GCS bucket's Workload Identity binding expects this name
+  namespace: observability

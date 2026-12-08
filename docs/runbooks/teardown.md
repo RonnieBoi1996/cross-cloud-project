@@ -19,6 +19,20 @@ kubectl config get-contexts   # always pass --context ccp-aws or --context ccp-g
 
 ---
 
+## Stage 6: Observability
+
+### What exists
+- **In the clusters:** the Argo CD apps `observability-config`, `alloy`, `kube-state-metrics` and `prometheus-node-exporter` on both clusters. On GCP, also `mimir`, `loki`, `tempo` and `grafana`. No load balancers: Grafana is reached by `kubectl port-forward` (D6.3).
+- **Created by a controller, not Terraform:** a GCE persistent disk for each PVC on GKE (Mimir 20 Gi, Loki 10 Gi, Tempo 10 Gi, Grafana 2 Gi). **GKE does not delete these when the cluster is deleted**, so they'd be left behind and billed.
+- **Terraform `gcp/30-platform`:** the buckets `ccp-roncohen-gcp-{mimir,loki,tempo}` and their IAM bindings. `force_destroy` is on, so the daily destroy of `30-platform` deletes them with their data. Telemetry doesn't survive a teardown.
+- **Cloud secrets:** `ccp-grafana-admin-password` and `ccp-slack-webhook-url`. They're kept on a daily teardown (O2).
+
+### Order
+1. **Disks first.** On GKE, delete the Argo CD apps `grafana`, `tempo`, `loki` and `mimir`. Then delete the StatefulSet volumes, which Argo CD doesn't own: `kubectl --context ccp-gcp -n observability delete pvc --all`. Wait until `kubectl --context ccp-gcp get pv` shows none of them, and check that `gcloud compute disks list --filter="name~^pvc-"` is empty.
+2. The rest goes with the clusters, or with `30-platform`.
+
+---
+
 ## Stage 5: Istio mesh
 
 ### What exists
@@ -88,6 +102,7 @@ If the bootstrap layers still exist, CI rebuilds everything else in one run (D2.
 4. Refresh kubeconfig for `ccp-aws` and `ccp-gcp`, run `scripts/bootstrap-argocd.sh aws` and `gcp`, and check that every Argo CD app is Synced and Healthy.
 5. `gh workflow enable secrets-drift-check`.
 6. **Mesh (Stage 5):** once Argo CD shows `istio-config` Synced on GKE, run `scripts/istio-remote-secret.sh`. A new GKE cluster means a new API CA and new tokens, so the remote secret has to be recreated on every rebuild. The CA secrets survive, because the cloud secrets are kept.
+7. **Observability (Stage 6):** nothing to run. Alloy on AWS reaches Mimir, Loki and Tempo through the mesh once step 6 is done, and buffers until then. Check the "telemetry pipeline" dashboard for both clusters.
 
 For a local plan of `gcp/20-cluster`, set `TF_VAR_aws_nat_cidrs` yourself (e.g. `'["<nat-ip>/32"]'`), or the plan removes the AWS NAT from the GKE API allow list.
 

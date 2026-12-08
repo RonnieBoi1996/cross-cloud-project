@@ -1,0 +1,26 @@
+# GCP: the shared part, plus Grafana's secrets, who may write to Mimir/Loki/
+# Tempo, alerting and dashboards (D6.3–D6.6).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../base/observability-config
+  - grafana-secrets.yaml
+  - authorization-policies.yaml
+  - alerting.yaml
+# One ConfigMap per dashboard; Grafana's sidecar loads those labelled
+# grafana_dashboard. Fixed names, so the sidecar doesn't see a new one on
+# every change.
+generatorOptions:
+  disableNameSuffixHash: true
+  labels:
+    grafana_dashboard: "1"
+configMapGenerator:
+  - name: dashboard-cluster-overview
+    namespace: observability
+    files: [dashboards/ccp-cluster-overview.json]
+  - name: dashboard-weatherapp
+    namespace: observability
+    files: [dashboards/ccp-weatherapp.json]
+  - name: dashboard-telemetry-pipeline
+    namespace: observability
+    files: [dashboards/ccp-telemetry-pipeline.json]

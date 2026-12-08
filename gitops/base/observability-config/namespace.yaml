@@ -1,0 +1,8 @@
+# The observability namespace (fixed design: in the mesh). On GCP it holds
+# Mimir, Loki, Tempo, Grafana and Alloy; on AWS only Alloy.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: observability
+  labels:
+    istio-injection: enabled

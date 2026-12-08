@@ -1,0 +1,92 @@
+# Grafana on GCP (D6.3–D6.6). Reached only with kubectl port-forward.
+# Data sources, dashboards and alerting are all provisioned from Git.
+
+# Admin login from the secret ccp-grafana-admin-password (ExternalSecret
+# grafana-admin in observability-config). No anonymous access.
+admin:
+  existingSecret: grafana-admin
+  userKey: admin-user
+  passwordKey: admin-password
+
+serviceAccount:
+  name: grafana # its mesh identity; the AuthorizationPolicy lets it read
+
+testFramework:
+  enabled: false # no Helm test pod (Argo CD would keep it around)
+
+# SLACK_WEBHOOK_URL for the contact point (ExternalSecret grafana-slack).
+# Optional, so Grafana still starts before the user has written the secret.
+envFromSecrets:
+  - name: grafana-slack
+    optional: true
+
+grafana.ini:
+  analytics:
+    reporting_enabled: false
+    check_for_updates: false
+  auth.anonymous:
+    enabled: false
+  log:
+    level: info
+
+persistence:
+  enabled: true
+  size: 2Gi
+
+resources:
+  requests: {cpu: 250m, memory: 512Mi}
+  limits: {memory: 1Gi}
+
+podAnnotations:
+  prometheus.io/scrape: "true"
+  prometheus.io/port: "3000"
+
+datasources:
+  datasources.yaml:
+    apiVersion: 1
+    datasources:
+      - name: Mimir
+        uid: mimir
+        type: prometheus
+        url: http://mimir.observability.svc.cluster.local:8080/prometheus
+        isDefault: true
+        jsonData:
+          timeInterval: 30s # the scrape interval
+      - name: Loki
+        uid: loki
+        type: loki
+        url: http://loki.observability.svc.cluster.local:3100
+        jsonData:
+          # weatherapp ends each traced log line with trace_id=<id>:
+          # turn it into a link to the trace in Tempo. ("$$" keeps Grafana's
+          # provisioning from reading ${__value.raw} as an environment variable.)
+          derivedFields:
+            - name: TraceID
+              matcherRegex: "trace_id=(\\w+)"
+              datasourceUid: tempo
+              url: "$${__value.raw}"
+      - name: Tempo
+        uid: tempo
+        type: tempo
+        url: http://tempo.observability.svc.cluster.local:3200
+        jsonData:
+          tracesToLogsV2:
+            datasourceUid: loki
+            filterByTraceID: true
+            spanStartTimeShift: "-5m"
+            spanEndTimeShift: "5m"
+
+# Dashboards and alerting come from ConfigMaps labelled grafana_dashboard and
+# grafana_alert in this namespace (observability-config). ConfigMaps only:
+# the sidecars don't need to read Secrets.
+sidecar:
+  dashboards:
+    enabled: true
+    label: grafana_dashboard
+    searchNamespace: observability
+    resource: configmap
+  alerts:
+    enabled: true
+    label: grafana_alert
+    searchNamespace: observability
+    resource: configmap

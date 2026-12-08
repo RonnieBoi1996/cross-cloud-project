@@ -1,0 +1,4 @@
+# gcp: the cluster label on every metric, log line and span.
+alloy:
+  extraEnv:
+    - {name: CLUSTER, value: ccp-gcp}
