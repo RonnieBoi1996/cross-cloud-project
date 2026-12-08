@@ -1,0 +1,22 @@
+# AWS: an internet-facing Network Load Balancer, created by the AWS Load
+# Balancer Controller (D4.2), sending traffic straight to the Envoy pods' IPs.
+# loadBalancerClass hands the Service to that controller only, so EKS's
+# legacy built-in load balancer code never creates a Classic LB for it.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  name: proxy
+  namespace: envoy-gateway-system
+spec:
+  provider:
+    type: Kubernetes
+    kubernetes:
+      envoyDeployment:
+        replicas: 2 # AWS is primary: one proxy per node
+      envoyService:
+        loadBalancerClass: service.k8s.aws/nlb
+        annotations:
+          service.beta.kubernetes.io/aws-load-balancer-scheme: internet-facing
+          service.beta.kubernetes.io/aws-load-balancer-nlb-target-type: ip
+          service.beta.kubernetes.io/aws-load-balancer-name: ccp-aws-gateway
+          service.beta.kubernetes.io/aws-load-balancer-additional-resource-tags: project=cross-cloud-project,stage=4,owner=roncohen,managed-by=aws-load-balancer-controller

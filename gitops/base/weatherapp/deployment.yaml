@@ -1,0 +1,69 @@
+# The weather app (D4.5-D4.7). Stateless: no database, cache or tracing
+# backend is configured, so those features stay off.
+# No "replicas" field: the HorizontalPodAutoscaler owns the replica count.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: weatherapp
+  namespace: weatherapp
+  labels: {app: weatherapp}
+spec:
+  selector:
+    matchLabels: {app: weatherapp}
+  template:
+    metadata:
+      labels: {app: weatherapp}
+    spec:
+      automountServiceAccountToken: false # the app never calls the Kubernetes API
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000 # "appuser" in the Dockerfile
+        runAsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      # Spread the pods over the nodes, so one node failing doesn't take
+      # the app down.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: {app: weatherapp}
+      containers:
+        - name: weatherapp
+          # "weatherapp" is a placeholder: the overlay sets the registry
+          # (each cloud pulls from its own), and the image component sets
+          # the digest that CI wrote.
+          image: weatherapp
+          ports:
+            - {name: http, containerPort: 8000}
+            - {name: metrics, containerPort: 9100} # scraped in Stage 6, never routed publicly
+          env:
+            - {name: GUNICORN_WORKERS, value: "2"}
+            - {name: APP_ENV, value: unknown} # set per cloud by the overlay
+          envFrom:
+            - secretRef: {name: weatherapp-secrets}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 512Mi}
+          # /health is shallow (D4.5): it answers {"status":"ok"} and checks
+          # nothing external, so a slow weather API never restarts pods.
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 20
+            failureThreshold: 3
+            initialDelaySeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            # The only writable place: gunicorn's worker files and the
+            # Prometheus files that sum metrics across workers.
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: tmp
+          emptyDir: {medium: Memory, sizeLimit: 64Mi}

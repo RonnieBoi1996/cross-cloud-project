@@ -1,0 +1,34 @@
+# GCP: cert-manager reaches Route 53 through OIDC federation from GKE into
+# AWS (fixed design). It requests a short-lived token for the service account
+# cert-manager/route53-dns01 and trades it at AWS STS for the role
+# ccp-aws-cert-manager-gke, which trusts only that service account.
+#
+# AWS_ACCOUNT_ID is filled in by Argo CD's kustomize-aws-account plugin (D4.3).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../base/cert-manager-config
+  - route53-dns01-serviceaccount.yaml
+patches:
+  - target: {kind: ClusterIssuer, name: letsencrypt-staging}
+    patch: |
+      - op: add
+        path: /spec/acme/solvers/0/dns01/route53/role
+        value: arn:aws:iam::AWS_ACCOUNT_ID:role/ccp-aws-cert-manager-gke
+      - op: add
+        path: /spec/acme/solvers/0/dns01/route53/auth
+        value:
+          kubernetes:
+            serviceAccountRef:
+              name: route53-dns01 # token audience: sts.amazonaws.com (default)
+  - target: {kind: ClusterIssuer, name: letsencrypt-prod}
+    patch: |
+      - op: add
+        path: /spec/acme/solvers/0/dns01/route53/role
+        value: arn:aws:iam::AWS_ACCOUNT_ID:role/ccp-aws-cert-manager-gke
+      - op: add
+        path: /spec/acme/solvers/0/dns01/route53/auth
+        value:
+          kubernetes:
+            serviceAccountRef:
+              name: route53-dns01 # token audience: sts.amazonaws.com (default)

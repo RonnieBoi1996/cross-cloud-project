@@ -1,0 +1,20 @@
+# The TLS certificate for the shared hostname, from Let's Encrypt via DNS-01.
+# Both clusters get their own certificate for the same name, so the standby
+# serves valid HTTPS too. cert-manager renews it before it expires.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: weatherapp
+  namespace: weatherapp
+spec:
+  secretName: weatherapp-tls # used by the Gateway's HTTPS listener
+  dnsNames: [weather.ccp.roncohen.click]
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  issuerRef:
+    kind: ClusterIssuer
+    # Staging first, to check the whole chain without Let's Encrypt's
+    # production rate limits. Switched to letsencrypt-prod once it works.
+    name: letsencrypt-staging

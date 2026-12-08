@@ -1,0 +1,19 @@
+# Adds pods when the average CPU use passes 70 % of the request (D4.6).
+# The replica range is set per cloud by the overlay.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: weatherapp
+  namespace: weatherapp
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: weatherapp
+  minReplicas: 1
+  maxReplicas: 4
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: {type: Utilization, averageUtilization: 70}

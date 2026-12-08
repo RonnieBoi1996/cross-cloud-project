@@ -1,0 +1,28 @@
+# Envoy Gateway settings for the gcp cluster: the GatewayClass and how its
+# load balancer is created.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: envoy-gateway-config
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/RonnieBoi1996/cross-cloud-project.git
+    targetRevision: main
+    path: gitops/overlays/gcp/envoy-gateway-config
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: envoy-gateway-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - SkipDryRunOnMissingResource=true # CRDs may not exist yet on the first sync
+    retry:
+      limit: 10
+      backoff: {duration: 15s, factor: 2, maxDuration: 5m}

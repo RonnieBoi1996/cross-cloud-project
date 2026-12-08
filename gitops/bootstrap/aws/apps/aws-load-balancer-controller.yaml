@@ -1,0 +1,37 @@
+# AWS Load Balancer Controller on EKS (D4.2): chart 3.7.1. Creates the NLB for Envoy Gateway.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: aws-load-balancer-controller
+  namespace: argocd
+  finalizers:
+    # Deleting this Application also deletes the resources it created.
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  sources:
+    # 1) The Helm chart, pinned to the version in docs/DECISIONS.md.
+    - repoURL: https://aws.github.io/eks-charts
+      chart: aws-load-balancer-controller
+      targetRevision: 3.7.1
+      helm:
+        releaseName: aws-load-balancer-controller
+        valueFiles:
+          - $values/gitops/overlays/aws/aws-load-balancer-controller/values.yaml
+    # 2) This repo, only as the source of the values files above.
+    - repoURL: https://github.com/RonnieBoi1996/cross-cloud-project.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kube-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true # large CRDs don't fit in client-side apply's annotation
+    retry:
+      limit: 5
+      backoff: {duration: 10s, factor: 2, maxDuration: 3m}

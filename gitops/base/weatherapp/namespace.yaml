@@ -1,0 +1,8 @@
+# The app's namespace. The label turns on the Sigstore policy-controller here
+# (D3.8): only images signed by this repo's image workflow on main may run.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: weatherapp
+  labels:
+    policy.sigstore.dev/include: "true"

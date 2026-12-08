@@ -1,0 +1,28 @@
+# The app's front door (D4.1). Envoy Gateway turns it into Envoy proxies
+# behind a cloud load balancer (gitops/overlays/<cloud>/envoy-gateway-config).
+#   :443 HTTPS, TLS ends here with the cert-manager certificate.
+#   :80  HTTP, only redirects to HTTPS.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: weatherapp
+  namespace: weatherapp
+spec:
+  gatewayClassName: envoy
+  listeners:
+    - name: https
+      protocol: HTTPS
+      port: 443
+      hostname: weather.ccp.roncohen.click
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - {kind: Secret, name: weatherapp-tls}
+      allowedRoutes:
+        namespaces: {from: Same}
+    - name: http
+      protocol: HTTP
+      port: 80
+      hostname: weather.ccp.roncohen.click
+      allowedRoutes:
+        namespaces: {from: Same}

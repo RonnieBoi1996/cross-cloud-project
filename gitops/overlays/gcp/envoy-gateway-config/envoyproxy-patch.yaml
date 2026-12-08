@@ -1,0 +1,18 @@
+# GCP: a regional external passthrough Network Load Balancer on the reserved
+# address "ccp-gcp-gateway-ip" (terraform/gcp/30-platform/gateway.tf). The
+# address is referenced by NAME, so no IP is written in Git. The l4-rbs
+# annotation selects the backend-service-based load balancer, which the
+# address-name annotation requires.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  name: proxy
+  namespace: envoy-gateway-system
+spec:
+  provider:
+    type: Kubernetes
+    kubernetes:
+      envoyService:
+        annotations:
+          cloud.google.com/l4-rbs: enabled
+          networking.gke.io/load-balancer-ip-addresses: ccp-gcp-gateway-ip

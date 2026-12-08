@@ -53,7 +53,14 @@ for app in "$REPO_ROOT"/gitops/bootstrap/*/root.yaml "$REPO_ROOT"/gitops/bootstr
       values+=(--values "$REPO_ROOT/${vf#\$values/}") # $values/ = this repo's root
     done < <(yq '.spec.sources[0].helm.valueFiles[]' "$app")
 
-    helm template "$release" "$chart" --repo "$repo" --version "$version" \
+    # A repoURL without http(s):// is an OCI registry (e.g. Envoy Gateway on
+    # Docker Hub); Argo CD writes it without "oci://", helm needs the prefix.
+    if [[ "$repo" == http://* || "$repo" == https://* ]]; then
+      chart_ref=("$chart" --repo "$repo")
+    else
+      chart_ref=("oci://$repo/$chart")
+    fi
+    helm template "$release" "${chart_ref[@]}" --version "$version" \
       --namespace "$ns" --kube-version "$K8S_VERSION" --include-crds \
       "${values[@]}" > "$rendered" || { failed=1; continue; }
 

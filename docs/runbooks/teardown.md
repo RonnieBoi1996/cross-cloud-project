@@ -17,6 +17,25 @@ kubectl config get-contexts   # always pass --context ccp-aws or --context ccp-g
 
 ---
 
+## Stage 4: Application, ingress and TLS
+
+### What exists
+- **In the clusters:** the `weatherapp` namespace (app, Gateway, certificate, secrets), Envoy Gateway, the `envoy-gateway-config` and `cert-manager-config` apps, and on EKS the AWS Load Balancer Controller.
+- **Created by controllers, not Terraform:** the AWS Network Load Balancer `ccp-aws-gateway` and its security groups (by the AWS Load Balancer Controller), and the GCP forwarding rule on the reserved address (by GKE).
+- **Terraform `aws/30-platform`:** the zone `ccp.roncohen.click`, its NS record in `roncohen.click`, the cert-manager roles (Pod Identity and GKE federation), the GKE OIDC provider and the load balancer controller role.
+- **Terraform `gcp/30-platform`:** the reserved address `ccp-gcp-gateway-ip`.
+- **Cloud secrets:** `ccp-aws-account-id`, `ccp-weather-api-key`, `ccp-weatherapp-secret-key`.
+
+### Order
+1. **Load balancers first.** Delete the Argo CD apps `weatherapp` and `envoy-gateway-config` on both clusters (`kubectl --context <ctx> -n argocd delete application <name>`; their finalizers remove what they created). That deletes Envoy's `LoadBalancer` Service, so the controllers remove the NLB and the GCP forwarding rule. Check they're gone: `aws elbv2 describe-load-balancers --names ccp-aws-gateway` should report "not found", and `gcloud compute forwarding-rules list` should be empty. **Do this before any VPC destroy**, or it hangs on the load balancer's network interfaces.
+2. **On EKS, delete the AWS Load Balancer Controller app only after step 1**: it's the one that removes the NLB.
+3. **Terraform `30-platform`:** removes the zone, the NS record in the parent zone (nothing else in `roncohen.click` is touched), the roles and the reserved address. Route 53 refuses to delete a zone that still has records other than NS and SOA: if cert-manager left a `_acme-challenge` TXT record behind, delete it first.
+4. **Cloud secrets:** as in Stage 2, step 4.
+
+**Full teardown (everything except bootstrap):** as long as step 1 is done first, destroying the clusters removes everything inside them.
+
+---
+
 ## Stage 2: Platform bootstrap
 
 ### What exists

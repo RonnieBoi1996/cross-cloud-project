@@ -1,0 +1,39 @@
+# Envoy Gateway on the gcp cluster (D4.1): chart gateway-helm 1.10.0 from Docker Hub (OCI;
+# Argo CD reads it as a Helm chart, repoURL without "oci://").
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: envoy-gateway
+  namespace: argocd
+  finalizers:
+    # Deleting this Application also deletes the resources it created.
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  sources:
+    # 1) The Helm chart, pinned to the version in docs/DECISIONS.md.
+    - repoURL: registry-1.docker.io/envoyproxy
+      chart: gateway-helm
+      targetRevision: 1.10.0
+      helm:
+        releaseName: envoy-gateway
+        valueFiles:
+          - $values/gitops/base/envoy-gateway/values.yaml
+          - $values/gitops/overlays/gcp/envoy-gateway/values.yaml
+    # 2) This repo, only as the source of the values files above.
+    - repoURL: https://github.com/RonnieBoi1996/cross-cloud-project.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: envoy-gateway-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true # large CRDs don't fit in client-side apply's annotation
+    retry:
+      limit: 5
+      backoff: {duration: 10s, factor: 2, maxDuration: 3m}

@@ -1,0 +1,30 @@
+# HTTPS traffic for the hostname goes to the app.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: weatherapp
+  namespace: weatherapp
+spec:
+  parentRefs:
+    - {name: weatherapp, sectionName: https}
+  hostnames: [weather.ccp.roncohen.click]
+  rules:
+    - backendRefs:
+        - {name: weatherapp, port: 80}
+---
+# Plain HTTP only redirects to HTTPS (301).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: weatherapp-redirect
+  namespace: weatherapp
+spec:
+  parentRefs:
+    - {name: weatherapp, sectionName: http}
+  hostnames: [weather.ccp.roncohen.click]
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 301

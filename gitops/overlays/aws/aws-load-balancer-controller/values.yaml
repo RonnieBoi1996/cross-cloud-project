@@ -1,0 +1,42 @@
+# AWS Load Balancer Controller on EKS (chart 3.7.1, D4.2).
+# Its only job here: create the internet-facing Network Load Balancer for
+# Envoy Gateway's Service. AWS permissions come from EKS Pod Identity
+# (role ccp-aws-load-balancer-controller, terraform/aws/30-platform).
+clusterName: ccp-aws-eks
+region: eu-west-1
+# The pods can't reach the EC2 metadata service, so the VPC is found by its
+# Name tag (the VPC ID changes on every rebuild and isn't written here).
+vpcTags:
+  Name: ccp-aws-vpc
+
+serviceAccount:
+  create: true
+  name: aws-load-balancer-controller # matches the Pod Identity association
+
+controllerConfig:
+  featureGates:
+    # Handle Services of type LoadBalancer only: no Ingress, no Gateway API.
+    # (Envoy Gateway owns the Gateway resources.)
+    ServiceTypeLoadBalancerOnly: true
+    NLBGatewayAPI: false
+    ALBGatewayAPI: false
+
+# No ALB IngressClass: we don't use Ingress.
+createIngressClassResource: false
+ingressClassParams:
+  create: false
+
+# Only Services that ask for this controller (loadBalancerClass
+# service.k8s.aws/nlb) are handled. Without this webhook, a controller
+# outage can't block the creation of other Services.
+enableServiceMutatorWebhook: false
+
+# Two replicas (chart default): one leader, one standby.
+resources:
+  requests: {cpu: 50m, memory: 128Mi}
+  limits: {memory: 256Mi}
+
+# The webhook's TLS certificate comes from cert-manager (already installed).
+# Otherwise the chart generates a new random certificate on every render,
+# which Argo CD would see as a change on every sync.
+enableCertManager: true
