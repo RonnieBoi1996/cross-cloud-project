@@ -25,6 +25,23 @@ notifications:
 # Everything else is rendered by Argo CD as usual.
 # -----------------------------------------------------------------------------
 configs:
+  cm:
+    # Report a child Application's real health to its parent (the "root"
+    # app-of-apps). Without this, Argo CD treats every Application as
+    # healthy at once, so sync waves between apps don't wait for each other.
+    # Used by the GCP east-west gateway (wave 1), which must start only after
+    # istiod's sidecar injector is up (Stage 5 follow-up).
+    resource.customizations.health.argoproj.io_Application: |
+      hs = {}
+      hs.status = "Progressing"
+      hs.message = ""
+      if obj.status ~= nil and obj.status.health ~= nil then
+        hs.status = obj.status.health.status
+        if obj.status.health.message ~= nil then
+          hs.message = obj.status.health.message
+        end
+      end
+      return hs
   params:
     # Check Git for changes every 3 minutes (default), with jitter.
     timeout.reconciliation: 180s

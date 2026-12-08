@@ -17,10 +17,10 @@ service:
     # The reserved address from Terraform (gcp/30-platform/eastwest.tf). Its
     # firewall lets only the AWS NAT IP reach 15443.
     networking.gke.io/load-balancer-ip-addresses: ccp-gcp-eastwest-ip
+  # Only the mTLS port. The health port 15021 isn't exposed: GKE's load
+  # balancer health check uses kube-proxy on each node (externalTrafficPolicy
+  # Cluster), and GKE's automatic firewall rule would open 15021 to anyone.
   ports:
-    - name: status-port
-      port: 15021
-      targetPort: 15021
     - name: tls
       port: 15443
       targetPort: 15443

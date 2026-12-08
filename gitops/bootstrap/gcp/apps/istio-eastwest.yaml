@@ -5,6 +5,11 @@ kind: Application
 metadata:
   name: istio-eastwest
   namespace: argocd
+  annotations:
+    # Wave 1: created only after every wave-0 app (istiod included) is
+    # Healthy. Its pod needs istiod's injector; created earlier, it gets no
+    # proxy and is stuck on the placeholder image "auto" (Stage 5 notes).
+    argocd.argoproj.io/sync-wave: "1"
   finalizers:
     # Deleting this Application also deletes the resources it created.
     - resources-finalizer.argocd.argoproj.io
