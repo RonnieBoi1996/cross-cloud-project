@@ -71,15 +71,24 @@ jobs:
       - name: Install Trivy (checksum verified)
         run: scripts/ci-install-trivy.sh "$TRIVY_VERSION"
 
+      # Start the image and require /health to answer, before anything else.
+      - name: Smoke test (/health)
+        run: scripts/ci-smoke-test.sh "$RUNNER_TEMP/image.tar"
+
+      # Trivy reads an OCI layout as a directory, not as a tar file.
+      - name: Unpack the archive for Trivy
+        id: unpack
+        run: mkdir -p "$RUNNER_TEMP/oci" && tar -xf "$RUNNER_TEMP/image.tar" -C "$RUNNER_TEMP/oci"
+
       - name: Trivy gate (fail on fixable CRITICAL/HIGH)
         run: |
-          trivy image --input "$RUNNER_TEMP/image.tar" \
+          trivy image --input "$RUNNER_TEMP/oci" \
             --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 --no-progress
 
       - name: Trivy report for the Security tab (never fails)
-        if: always()
+        if: always() && steps.unpack.outcome == 'success'
         run: |
-          trivy image --input "$RUNNER_TEMP/image.tar" \
+          trivy image --input "$RUNNER_TEMP/oci" \
             --format sarif --output "$RUNNER_TEMP/trivy.sarif" --exit-code 0 --no-progress
 
       - name: Upload the report
@@ -128,9 +137,18 @@ jobs:
       - name: Install Trivy (checksum verified)
         run: scripts/ci-install-trivy.sh "$TRIVY_VERSION"
 
+      # Start the image and require /health to answer, before anything else.
+      - name: Smoke test (/health)
+        run: scripts/ci-smoke-test.sh "$RUNNER_TEMP/image.tar"
+
+      # Trivy reads an OCI layout as a directory, not as a tar file.
+      - name: Unpack the archive for Trivy
+        id: unpack
+        run: mkdir -p "$RUNNER_TEMP/oci" && tar -xf "$RUNNER_TEMP/image.tar" -C "$RUNNER_TEMP/oci"
+
       - name: Trivy report for the Security tab
         run: |
-          trivy image --input "$RUNNER_TEMP/image.tar" \
+          trivy image --input "$RUNNER_TEMP/oci" \
             --format sarif --output "$RUNNER_TEMP/trivy.sarif" --exit-code 0 --no-progress
 
       - name: Upload the report
@@ -141,7 +159,7 @@ jobs:
 
       - name: Trivy gate (fail on fixable CRITICAL/HIGH)
         run: |
-          trivy image --input "$RUNNER_TEMP/image.tar" \
+          trivy image --input "$RUNNER_TEMP/oci" \
             --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 --no-progress
 
       # --- 3. Log in to both registries (OIDC, no stored keys). -----------
