@@ -3,7 +3,7 @@ global:
   multiCluster:
     clusterName: ccp-gcp
   network: network-gcp
-  # The chart's reader role (used by the AWS istiod through the remote secret,
-  # D5.3) can read every Secret in the cluster. It's switched off here and
-  # replaced by a narrower role without Secrets (istio-config overlay).
-  enableReaderRBAC: false
+  # The remote secret (D5.3) uses the chart's standard reader role
+  # (istio-reader-clusterrole-istio-system). It's read-only but includes every
+  # Secret: istiod lists Secrets cluster-wide in a remote cluster and won't
+  # finish syncing without it (decided 2026-12-08, see DECISIONS Stage 5 notes).

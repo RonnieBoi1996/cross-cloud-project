@@ -7,8 +7,9 @@
 # Run it after every rebuild, once Argo CD has synced istio-config on GKE (it
 # creates the token). A new GKE cluster has a new CA and new tokens, so this
 # is also the rotation. What it does:
-#   1. Reads the token of istio-reader-service-account (read-only role
-#      ccp-istio-remote-reader, no Secrets) and the cluster CA from GKE.
+#   1. Reads the token of istio-reader-service-account (Istio's standard
+#      read-only reader role, which includes reading Secrets) and the
+#      cluster CA from GKE.
 #   2. Builds a kubeconfig for the GKE API endpoint from your ccp-gcp context.
 #   3. Stores it as ccp-istio-remote-gcp with scripts/secret-put.sh (both
 #      clouds, so the drift check stays green).
@@ -70,11 +71,13 @@ unset token ca_b64 server
 # Check it works and is read-only before storing it.
 kc=(kubectl --kubeconfig "$TMP_DIR/kubeconfig")
 "${kc[@]}" get services -A >/dev/null
-[[ "$("${kc[@]}" auth can-i list secrets -A 2>/dev/null || true)" == no ]] ||
-  { echo "The reader token can list Secrets; refusing to store it." >&2; exit 1; }
-[[ "$("${kc[@]}" auth can-i create pods -A 2>/dev/null || true)" == no ]] ||
-  { echo "The reader token can create pods; refusing to store it." >&2; exit 1; }
-echo "Checked: the token can read services, and cannot list Secrets or create pods."
+# Read-only: it must not be able to change anything.
+for check in "create pods" "delete services" "update secrets" "create clusterrolebindings"; do
+  # shellcheck disable=SC2086 # split "verb resource" on purpose
+  [[ "$("${kc[@]}" auth can-i $check -A 2>/dev/null || true)" == no ]] ||
+    { echo "The reader token can $check; refusing to store it." >&2; exit 1; }
+done
+echo "Checked: the token can read services, and cannot create, update or delete anything tested."
 
 # --- 3. Store it (both clouds). ---
 "$SCRIPT_DIR/secret-put.sh" ccp-istio-remote-gcp <"$TMP_DIR/kubeconfig"

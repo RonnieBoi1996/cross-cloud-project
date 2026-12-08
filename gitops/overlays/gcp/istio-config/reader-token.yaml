@@ -1,0 +1,14 @@
+# The token behind the remote secret (D5.3), for istio-reader-service-account
+# (from istio-base; permissions from istiod's standard reader role: read-only,
+# including Secrets).
+# A long-lived token for that service account. Kubernetes fills it in.
+# scripts/istio-remote-secret.sh reads it to build the remote secret.
+# A new GKE cluster (every rebuild) means a new token: rerun the script.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: istio-reader-token
+  namespace: istio-system
+  annotations:
+    kubernetes.io/service-account.name: istio-reader-service-account
+type: kubernetes.io/service-account-token
