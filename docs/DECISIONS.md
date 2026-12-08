@@ -354,3 +354,12 @@ Names: mesh ID `ccp-mesh`; trust domain `cluster.local` (shared); cluster IDs `c
 #### Stage 6 versions (checked 2026-12-08)
 
 All Stage 0 pins are still the newest releases, with no new security advisories: Mimir 3.2.7 (image), Loki chart 21.6.6 (3.7.11), Tempo chart 3.2.1 (3.1.1), Grafana chart 14.7.1 (13.3.2), Alloy chart 1.16.0 (v1.22.0). Added (pending approval): `prometheus-community/kube-state-metrics` 9.1.1 (v2.20.0) and `prometheus-community/prometheus-node-exporter` 6.0.0 (v1.13.1).
+
+#### Stage 6 design notes (2026-12-08, found while building)
+
+- **One Alloy per cluster.** A single Deployment does everything: it scrapes metrics, reads pod logs through the Kubernetes API (`loki.source.kubernetes`) and receives OTLP traces. No DaemonSet and no host log mounts are needed. That is enough at this size.
+- **The AWS buffer is on an emptyDir, not a disk.** EKS here has no EBS CSI driver, so no PersistentVolume is possible. The metrics WAL (kept up to 8 h) survives a Mimir or link outage while the Alloy pod lives, but is lost if the pod restarts. Logs and traces are buffered in memory and retried (traces for up to 30 min).
+- **kube-state-metrics and node-exporter run in `kube-system`, outside the mesh.** node-exporter uses the host network and can't have a sidecar. Alloy, which is in the mesh, scrapes both over plain HTTP.
+- **Dashboard 2 (6.4)** uses the weatherapp's own metrics (requests, 5xx ratio, latency by endpoint), plus one panel of Envoy Gateway response classes and a panel of the app's warning and error logs. Rule 4 (6.5) uses the app's metric `weatherapp_http_requests_total`.
+- **Rule 2 (6.5)** is `absent(up{cluster="ccp-aws"})` for 1 min. A series goes stale 5 min after its last sample, so the rule fires about 6 min after AWS goes quiet.
+- **Who may write.** Mimir, Loki and Tempo have Istio AuthorizationPolicies: only Alloy (from either cluster) and the component itself may call them, and Grafana may only read. Grafana can't call the push paths.
