@@ -1,0 +1,31 @@
+# This cluster's intermediate CA (D5.1), from the secret ccp-mesh-ca-<cloud>
+# that scripts/mesh-ca.sh wrote (JSON with tls.crt, tls.key, ca.crt). Each
+# overlay sets which one. The root key is not in it, and never in a cluster.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: istio-ca
+  namespace: istio-system
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: cloud-secrets
+  target:
+    name: istio-ca
+    template:
+      type: kubernetes.io/tls
+  dataFrom:
+    - extract:
+        key: ccp-mesh-ca-CLOUD # replaced by the overlay
+---
+# The cert-manager issuer that signs with the intermediate CA. istio-csr sends
+# every workload certificate request here.
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: istio-ca
+  namespace: istio-system
+spec:
+  ca:
+    secretName: istio-ca

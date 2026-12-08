@@ -1,0 +1,51 @@
+# Istio CRDs and cluster-wide resources (D5.2): chart base 1.32.1.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: istio-base
+  namespace: argocd
+  finalizers:
+    # Deleting this Application also deletes the resources it created.
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  sources:
+    # 1) The Helm chart, pinned to the version in docs/DECISIONS.md.
+    - repoURL: https://blob.istio.io/istio-release/charts
+      chart: base
+      targetRevision: 1.32.1
+      helm:
+        releaseName: istio-base
+        valueFiles:
+          - $values/gitops/base/istio-base/values.yaml
+          - $values/gitops/overlays/gcp/istio-base/values.yaml
+    # 2) This repo, only as the source of the values files above.
+    - repoURL: https://github.com/RonnieBoi1996/cross-cloud-project.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: istio-system
+  # istiod updates its webhooks at runtime (CA bundle, failure policy);
+  # without this Argo CD would keep reverting them.
+  ignoreDifferences:
+    - group: admissionregistration.k8s.io
+      kind: ValidatingWebhookConfiguration
+      jqPathExpressions:
+        - .webhooks[]?.clientConfig.caBundle
+        - .webhooks[]?.failurePolicy
+    - group: admissionregistration.k8s.io
+      kind: MutatingWebhookConfiguration
+      jqPathExpressions:
+        - .webhooks[]?.clientConfig.caBundle
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true # large CRDs don't fit in client-side apply's annotation
+      - RespectIgnoreDifferences=true
+    retry:
+      limit: 10
+      backoff: {duration: 15s, factor: 2, maxDuration: 5m}

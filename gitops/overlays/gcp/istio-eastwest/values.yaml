@@ -1,0 +1,31 @@
+# The GCP east-west gateway (D5.4). The chart's "networkGateway" shortcut
+# would also expose 15012 and 15017 (only needed when one cluster's istiod
+# serves another), so the network settings are spelled out instead.
+name: istio-eastwestgateway
+labels:
+  istio: eastwestgateway
+  app: istio-eastwestgateway
+  topology.istio.io/network: network-gcp
+env:
+  ISTIO_META_REQUESTED_NETWORK_VIEW: network-gcp
+service:
+  type: LoadBalancer
+  # externalTrafficPolicy stays "Cluster": GKE's health check then passes on
+  # every node, whichever one runs the gateway pod.
+  annotations:
+    cloud.google.com/l4-rbs: enabled
+    # The reserved address from Terraform (gcp/30-platform/eastwest.tf). Its
+    # firewall lets only the AWS NAT IP reach 15443.
+    networking.gke.io/load-balancer-ip-addresses: ccp-gcp-eastwest-ip
+  ports:
+    - name: status-port
+      port: 15021
+      targetPort: 15021
+    - name: tls
+      port: 15443
+      targetPort: 15443
+autoscaling:
+  minReplicas: 1
+  maxReplicas: 2
+resources:
+  requests: {cpu: 100m, memory: 128Mi}

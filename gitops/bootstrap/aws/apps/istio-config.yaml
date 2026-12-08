@@ -1,0 +1,28 @@
+# Mesh configuration for the aws cluster (D5.1, D5.3, D5.4): istio-system with
+# its network label, this cluster's intermediate CA and the cert-manager
+# Issuer that uses it, the root certificate for istio-csr, and strict mTLS.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: istio-config
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/RonnieBoi1996/cross-cloud-project.git
+    targetRevision: main
+    path: gitops/overlays/aws/istio-config
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: istio-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - SkipDryRunOnMissingResource=true # Istio CRDs may not exist yet on the first sync
+    retry:
+      limit: 10
+      backoff: {duration: 15s, factor: 2, maxDuration: 5m}

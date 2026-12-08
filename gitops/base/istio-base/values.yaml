@@ -1,0 +1,3 @@
+# Istio base chart (CRDs, cluster-wide resources). Defaults are fine; this
+# file exists so both clusters share one place for future settings.
+defaultRevision: default

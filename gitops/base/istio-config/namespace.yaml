@@ -1,0 +1,6 @@
+# istio-system. Each overlay adds the network label (topology.istio.io/network),
+# which tells Istio which network this cluster's control plane belongs to.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: istio-system

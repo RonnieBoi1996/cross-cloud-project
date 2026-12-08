@@ -319,3 +319,19 @@ There are still no pull secrets anywhere, but pulls don't go through Pod Identit
 | 5.2 | Istio install | The official **Helm charts through Argo CD** (`base`, `istiod`, `gateway`), like every other add-on. Rejected: `istioctl install` (outside GitOps), the Sail operator (one more controller). |
 | 5.3 | Remote secret | `scripts/istio-remote-secret.sh` creates a **read-only** service account token on GKE and stores the kubeconfig in the secrets managers as `ccp-istio-remote-gcp`. External Secrets puts it on EKS with Istio's multicluster label. GKE is recreated on every rebuild (new CA, new tokens), so the script is a **rebuild step**, which also makes it the rotation. Rejected: a CronJob refreshing short-lived tokens (needs cross-cloud credentials), GKE login plugins (Istio refuses exec plugins in remote secrets by default). |
 | 5.4 | East-west gateways | **One east-west gateway, on GCP only.** Traffic flows only from AWS to GCP, and only EKS holds a remote secret, so a gateway on AWS would carry nothing. It exposes only the telemetry services (plus the echo test service during Stage 5). Its load balancer uses a reserved address, and GCP firewall rules let **only the AWS NAT IP** reach its mTLS port; CI passes the NAT IP as in D2.10a. |
+
+#### Stage 5 versions and names (approved 2026-12-08)
+
+| Component | Version | Source / chart | Notes |
+|---|---|---|---|
+| Istio (base, istiod, gateway) | 1.32.1 | `https://blob.istio.io/istio-release/charts` | Already pinned in Stage 0. Includes the fix for GHSA-jjv7-h974-mjch (high). |
+| istio-csr | **v0.20.0** (was v0.19.1) | `oci://quay.io/jetstack/charts/cert-manager-istio-csr` | Security release for GHSA-4j63-6mgw-6w6j (high: workload impersonation through a mis-encoded SAN, exactly this setup). Only in the OCI registry; `charts.jetstack.io` still ends at v0.19.1. |
+
+Names: mesh ID `ccp-mesh`; trust domain `cluster.local` (shared); cluster IDs `ccp-aws` and `ccp-gcp`; networks `network-aws` and `network-gcp`.
+
+#### Stage 5 notes
+- **Reader role narrowed.** Istio's reader role, which the remote secret uses, can list every Secret in the cluster. On GKE it's switched off (`global.enableReaderRBAC: false`) and replaced by `ccp-istio-remote-reader`: the same reads minus Secrets, plus EndpointSlices. `scripts/istio-remote-secret.sh` refuses to store a token that can list Secrets or create pods.
+- **East-west gateway ports.** The gateway chart's `networkGateway` shortcut also exposes 15012 and 15017. Those are only for clusters whose istiod serves another, so the network settings are set by hand, and the Service exposes only 15443 (mTLS) and 15021 (health).
+- **EKS webhook port.** istiod serves its webhooks on 15017, which the EKS module's node security group doesn't open. `aws/20-cluster` adds that one rule. GKE needs nothing: its control plane already reaches other webhook ports.
+- **DNS capture on.** Sidecars answer DNS for services that only exist in the other cluster (`ISTIO_META_DNS_CAPTURE`), so AWS collectors can resolve the GCP telemetry services without placeholder Services.
+- **The permanent `AuthorizationPolicy`** (only the collector's service account may write) is created in Stage 6 together with the `observability` namespace and the collector. Stage 5 tests the same mechanism on the echo service.

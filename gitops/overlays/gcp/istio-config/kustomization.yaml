@@ -1,0 +1,19 @@
+# gcp: network label and this cluster's intermediate CA.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../base/istio-config
+  - remote-reader.yaml
+  - cross-network-gateway.yaml
+patches:
+  - target: {kind: Namespace, name: istio-system}
+    patch: |
+      - op: add
+        path: /metadata/labels
+        value:
+          topology.istio.io/network: network-gcp
+  - target: {kind: ExternalSecret, name: istio-ca}
+    patch: |
+      - op: replace
+        path: /spec/dataFrom/0/extract/key
+        value: ccp-mesh-ca-gcp

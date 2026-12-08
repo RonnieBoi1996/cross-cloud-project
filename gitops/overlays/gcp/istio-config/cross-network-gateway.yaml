@@ -1,0 +1,23 @@
+# What the east-west gateway lets in (D5.4): mTLS traffic on 15443, passed
+# straight through to the target pod's sidecar (AUTO_PASSTHROUGH, routed by
+# the TLS server name). Only the hosts listed here are reachable from AWS.
+apiVersion: networking.istio.io/v1
+kind: Gateway
+metadata:
+  name: cross-network-gateway
+  namespace: istio-system
+spec:
+  selector:
+    istio: eastwestgateway
+  servers:
+    - port:
+        number: 15443
+        name: tls
+        protocol: TLS
+      tls:
+        mode: AUTO_PASSTHROUGH
+      hosts:
+        # Telemetry services (Stage 6).
+        - "*.observability.svc.cluster.local"
+        # Stage 5 echo test only; removed after the test.
+        - "*.mesh-echo.svc.cluster.local"

@@ -1,0 +1,26 @@
+# istio-csr, shared by both clusters (D5.1).
+app:
+  certmanager:
+    # Sign with the Issuer "istio-ca" in istio-system: this cluster's
+    # intermediate CA (gitops/base/istio-config).
+    namespace: istio-system
+    issuer:
+      name: istio-ca
+      kind: Issuer
+      group: cert-manager.io
+  tls:
+    trustDomain: cluster.local
+    # The shared root certificate, from the secret ccp-mesh-root-cert. It's
+    # written into every namespace's istio-ca-root-cert ConfigMap, so both
+    # clusters trust the same root (no trust-on-first-use).
+    rootCAFile: /var/run/secrets/istio-csr/root/ca.pem
+volumes:
+  - name: root-ca
+    secret:
+      secretName: istio-root-ca
+volumeMounts:
+  - name: root-ca
+    mountPath: /var/run/secrets/istio-csr/root
+    readOnly: true
+resources:
+  requests: {cpu: 50m, memory: 64Mi}

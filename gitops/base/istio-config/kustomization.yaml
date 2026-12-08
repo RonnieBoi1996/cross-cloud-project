@@ -1,0 +1,9 @@
+# Mesh configuration shared by both clusters (D5.1): the intermediate CA,
+# the root certificate and strict mTLS. Overlays add the cluster-specific parts.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - intermediate-ca.yaml
+  - root-ca.yaml
+  - peer-authentication.yaml

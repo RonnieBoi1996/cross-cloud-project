@@ -1,0 +1,4 @@
+# aws: must match istiod's global.multiCluster.clusterName.
+app:
+  server:
+    clusterID: ccp-aws

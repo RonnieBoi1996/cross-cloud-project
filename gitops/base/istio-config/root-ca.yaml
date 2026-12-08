@@ -1,0 +1,18 @@
+# The shared root certificate (public, no key), mounted by istio-csr as its
+# trust anchor. It lives in istio-csr's namespace.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: istio-root-ca
+  namespace: cert-manager
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: cloud-secrets
+  target:
+    name: istio-root-ca
+  data:
+    - secretKey: ca.pem
+      remoteRef:
+        key: ccp-mesh-root-cert

@@ -1,0 +1,18 @@
+# aws: network label and this cluster's intermediate CA.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../base/istio-config
+  - remote-secret.yaml
+patches:
+  - target: {kind: Namespace, name: istio-system}
+    patch: |
+      - op: add
+        path: /metadata/labels
+        value:
+          topology.istio.io/network: network-aws
+  - target: {kind: ExternalSecret, name: istio-ca}
+    patch: |
+      - op: replace
+        path: /spec/dataFrom/0/extract/key
+        value: ccp-mesh-ca-aws
