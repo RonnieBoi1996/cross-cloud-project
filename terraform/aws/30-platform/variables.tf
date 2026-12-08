@@ -27,3 +27,26 @@ variable "secret_prefix" {
   type        = string
   default     = "ccp-"
 }
+
+variable "parent_domain" {
+  description = "The domain you already own and host in Route 53 (D0.8). Read only, apart from one NS record."
+  type        = string
+  default     = "roncohen.click"
+}
+
+variable "project_subdomain" {
+  description = "Child zone for this project: <project_subdomain>.<parent_domain> (D4.4)."
+  type        = string
+  default     = "ccp"
+}
+
+variable "gke_oidc_issuer" {
+  description = <<-EOT
+    The GKE cluster's service-account token issuer, trusted by AWS so
+    cert-manager on GKE can use Route 53 (fixed design). A fixed URL built from
+    the GCP project, zone and cluster name. Check:
+      kubectl --context ccp-gcp get --raw /.well-known/openid-configuration
+  EOT
+  type        = string
+  default     = "https://container.googleapis.com/v1/projects/ccp-roncohen/locations/europe-west1-b/clusters/ccp-gcp-gke"
+}
