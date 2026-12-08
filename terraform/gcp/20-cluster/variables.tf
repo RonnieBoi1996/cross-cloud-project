@@ -39,14 +39,26 @@ variable "max_nodes" {
 
 variable "authorized_networks" {
   description = <<-EOT
-    The only source IPs allowed to reach the GKE API server (D1.4):
-    your own IP and the AWS NAT gateway IP.
+    Fixed source IPs allowed to reach the GKE API server (D1.4), e.g. your
+    own IP. The AWS NAT IP is NOT listed here: it comes from aws_nat_cidrs.
     Set these in terraform.tfvars (git-ignored, because the repo is public).
   EOT
   type = list(object({
     name = string
     cidr = string
   }))
+}
+
+variable "aws_nat_cidrs" {
+  description = <<-EOT
+    The AWS NAT gateway IP(s) as /32 CIDRs, also allowed to reach the GKE API
+    (D1.4). CI reads them from aws/10-network's output "nat_public_ips" just
+    before planning this layer (D2.10), so a rebuilt NAT is picked up
+    automatically. For a local plan, set TF_VAR_aws_nat_cidrs yourself, or
+    the plan will remove the AWS NAT from the list.
+  EOT
+  type        = list(string)
+  default     = []
 }
 
 variable "deletion_protection" {
