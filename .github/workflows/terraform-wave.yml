@@ -98,16 +98,25 @@ jobs:
       actions: read
     outputs:
       any: ${{ steps.check.outputs.any }}
+      aws: ${{ steps.check.outputs.aws }}
+      gcp: ${{ steps.check.outputs.gcp }}
     steps:
       - id: check
         env:
           GH_TOKEN: ${{ github.token }}
           WAVE: ${{ inputs.wave }}
         run: |
-          n=$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts" \
-                --jq "[.artifacts[] | select(.name | test(\"^tfplan-(aws|gcp)-${WAVE}\$\"))] | length")
-          echo "Layers with changes in wave $WAVE: $n"
-          if [ "$n" -gt 0 ]; then echo "any=true" >> "$GITHUB_OUTPUT"; else echo "any=false" >> "$GITHUB_OUTPUT"; fi
+          names=$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts" \
+                --jq '.artifacts[].name')
+          any=false
+          for cloud in aws gcp; do
+            # One output per cloud, so the apply job knows exactly which
+            # saved plans it must find (and fails if one is missing).
+            if grep -qx "tfplan-$cloud-$WAVE" <<<"$names"; then has=true; any=true; else has=false; fi
+            echo "$cloud=$has" >> "$GITHUB_OUTPUT"
+            echo "$cloud: changes in wave $WAVE: $has"
+          done
+          echo "any=$any" >> "$GITHUB_OUTPUT"
 
   apply:
     name: apply wave ${{ inputs.wave }}
@@ -120,6 +129,8 @@ jobs:
     env:
       TF_PLAN_PASSPHRASE: ${{ secrets.TF_PLAN_PASSPHRASE }}
       WAVE: ${{ inputs.wave }}
+      HAS_AWS: ${{ needs.changes.outputs.aws }}
+      HAS_GCP: ${{ needs.changes.outputs.gcp }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -144,11 +155,23 @@ jobs:
 
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
 
-      - name: Download this wave's reviewed plans
+      # One download per cloud, BY NAME: the plan then always lands at
+      # plans/<cloud>/tfplan.gpg. (A pattern download puts each artifact in a
+      # sub-folder only when several match; with one match it extracted
+      # elsewhere, the apply loop skipped it, and the job still went green.)
+      - name: Download the reviewed AWS plan
+        if: needs.changes.outputs.aws == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: tfplan-*-${{ inputs.wave }}
-          path: plans
+          name: tfplan-aws-${{ inputs.wave }}
+          path: plans/aws
+
+      - name: Download the reviewed GCP plan
+        if: needs.changes.outputs.gcp == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tfplan-gcp-${{ inputs.wave }}
+          path: plans/gcp
 
       - name: terraform apply (AWS first, then GCP; stops at the first failure)
         run: |
@@ -159,9 +182,19 @@ jobs:
             30) name=30-platform ;;
             *) echo "Unknown wave: $WAVE" >&2; exit 1 ;;
           esac
+          applied=0
           for cloud in aws gcp; do
-            artifact="plans/tfplan-$cloud-$WAVE/tfplan.gpg"
-            [ -f "$artifact" ] || continue
+            has_var="HAS_${cloud^^}" # HAS_AWS or HAS_GCP, from the changes job
+            [ "${!has_var}" = true ] || { echo "$cloud/$name: no changes, skipped"; continue; }
+            artifact="plans/$cloud/tfplan.gpg"
+            if [ ! -f "$artifact" ]; then
+              echo "::error::Reviewed plan for $cloud/$name not found at $artifact" >&2
+              find plans -type f >&2 || true
+              exit 1
+            fi
             cp "$artifact" "terraform/$cloud/$name/tfplan.gpg"
             scripts/ci-terraform.sh apply "$cloud/$name"
+            applied=$((applied + 1))
           done
+          # Never report success without applying something.
+          [ "$applied" -gt 0 ] || { echo "::error::No plan was applied" >&2; exit 1; }
