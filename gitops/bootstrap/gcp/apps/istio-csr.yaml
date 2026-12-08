@@ -1,0 +1,41 @@
+# istio-csr (D5.1): signs the mesh's workload certificates through cert-manager,
+# with this cluster's intermediate CA. Chart v0.20.0 from Jetstack's OCI registry
+# (the HTTP repo charts.jetstack.io doesn't have v0.20.0); Argo CD reads it as a
+# Helm chart, repoURL without "oci://".
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: istio-csr
+  namespace: argocd
+  finalizers:
+    # Deleting this Application also deletes the resources it created.
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  sources:
+    # 1) The Helm chart, pinned to the version in docs/DECISIONS.md.
+    - repoURL: quay.io/jetstack/charts
+      chart: cert-manager-istio-csr
+      targetRevision: v0.20.0
+      helm:
+        releaseName: cert-manager-istio-csr
+        valueFiles:
+          - $values/gitops/base/istio-csr/values.yaml
+          - $values/gitops/overlays/gcp/istio-csr/values.yaml
+    # 2) This repo, only as the source of the values files above.
+    - repoURL: https://github.com/RonnieBoi1996/cross-cloud-project.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: cert-manager
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true # large CRDs don't fit in client-side apply's annotation
+    retry:
+      limit: 10
+      backoff: {duration: 15s, factor: 2, maxDuration: 5m}

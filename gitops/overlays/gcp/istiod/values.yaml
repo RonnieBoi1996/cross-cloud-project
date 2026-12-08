@@ -1,0 +1,9 @@
+# GCP: this cluster's identity in the mesh.
+global:
+  multiCluster:
+    clusterName: ccp-gcp
+  network: network-gcp
+  # The chart's reader role (used by the AWS istiod through the remote secret,
+  # D5.3) can read every Secret in the cluster. It's switched off here and
+  # replaced by a narrower role without Secrets (istio-config overlay).
+  enableReaderRBAC: false

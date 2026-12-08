@@ -1,0 +1,22 @@
+# istiod, shared by both clusters (D5.1, D5.2). Each overlay adds the cluster's
+# own ID and network (multi-primary, multi-network).
+global:
+  meshID: ccp-mesh # same on both clusters: one mesh
+  # Workload certificates come from istio-csr (cert-manager + this cluster's
+  # intermediate CA), not from istiod's built-in CA.
+  caAddress: cert-manager-istio-csr.cert-manager.svc:443
+pilot:
+  env:
+    ENABLE_CA_SERVER: "false"
+  autoscaleMin: 1
+  autoscaleMax: 2
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+meshConfig:
+  trustDomain: cluster.local # same on both clusters
+  defaultConfig:
+    proxyMetadata:
+      # Sidecars answer DNS for services that exist only in the other
+      # cluster (e.g. the GCP telemetry services, seen from AWS).
+      ISTIO_META_DNS_CAPTURE: "true"
+      ISTIO_META_DNS_AUTO_ALLOCATE: "true"

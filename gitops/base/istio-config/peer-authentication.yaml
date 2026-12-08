@@ -1,0 +1,11 @@
+# Strict mTLS for the whole mesh: sidecars accept only mutual-TLS traffic.
+# Only meshed namespaces (with istio-injection=enabled) are affected; the
+# weatherapp is not in the mesh.
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: default
+  namespace: istio-system
+spec:
+  mtls:
+    mode: STRICT

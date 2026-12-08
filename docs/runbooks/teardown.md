@@ -19,6 +19,21 @@ kubectl config get-contexts   # always pass --context ccp-aws or --context ccp-g
 
 ---
 
+## Stage 5: Istio mesh
+
+### What exists
+- **In the clusters:** the Argo CD apps `istio-base`, `istiod`, `istio-csr` and `istio-config` on both clusters, and `istio-eastwest` on GCP.
+- **Created by a controller, not Terraform:** the GCP forwarding rule for the east-west gateway, on the reserved address `ccp-gcp-eastwest-ip`.
+- **Terraform `gcp/30-platform`:** that address and its two firewall rules. **`aws/20-cluster`:** the node security group rule for port 15017.
+- **Cloud secrets:** `ccp-mesh-root-cert`, `ccp-mesh-ca-aws`, `ccp-mesh-ca-gcp` and `ccp-istio-remote-gcp`. They're kept on a daily teardown (O2).
+- **On your machine:** the root CA in `~/.ccp-mesh-ca`, plus its backup in your password manager. **Never delete these** unless you mean to replace the whole mesh CA.
+
+### Order
+1. **Load balancer first.** Delete the Argo CD app `istio-eastwest` on GCP. Then check that `gcloud compute forwarding-rules list` no longer shows it, before any VPC destroy.
+2. The rest goes with the clusters, or with `30-platform` and `20-cluster`.
+
+---
+
 ## Stage 4: Application, ingress and TLS
 
 ### What exists
@@ -29,7 +44,7 @@ kubectl config get-contexts   # always pass --context ccp-aws or --context ccp-g
 - **Cloud secrets:** `ccp-aws-account-id`, `ccp-weather-api-key`, `ccp-weatherapp-secret-key`.
 
 ### Order
-1. **Load balancers first.** Delete the Argo CD apps `weatherapp` and `envoy-gateway-config` on both clusters (`kubectl --context <ctx> -n argocd delete application <name>`; their finalizers remove what they created). That deletes Envoy's `LoadBalancer` Service, so the controllers remove the NLB and the GCP forwarding rule. Check they're gone: `aws elbv2 describe-load-balancers --names ccp-aws-gateway` should report "not found", and `gcloud compute forwarding-rules list` should be empty. **Do this before any VPC destroy**, or it hangs on the load balancer's network interfaces.
+1. **Load balancers first.** Delete the Argo CD apps `weatherapp` and `envoy-gateway-config` on both clusters (and `istio-eastwest` on GCP, Stage 5) (`kubectl --context <ctx> -n argocd delete application <name>`; their finalizers remove what they created). That deletes Envoy's `LoadBalancer` Service, so the controllers remove the NLB and the GCP forwarding rule. Check they're gone: `aws elbv2 describe-load-balancers --names ccp-aws-gateway` should report "not found", and `gcloud compute forwarding-rules list` should be empty. **Do this before any VPC destroy**, or it hangs on the load balancer's network interfaces.
 2. **On EKS, delete the AWS Load Balancer Controller app only after step 1**: it's the one that removes the NLB.
 3. **Terraform `30-platform`:** removes the zone, the NS record in the parent zone (nothing else in `roncohen.click` is touched), the roles and the reserved address. Route 53 refuses to delete a zone that still has records other than NS and SOA: if cert-manager left a `_acme-challenge` TXT record behind, delete it first.
 4. **Cloud secrets:** as in Stage 2, step 4.
@@ -72,6 +87,7 @@ If the bootstrap layers still exist, CI rebuilds everything else in one run (D2.
 3. Wave 30 plans the platform layers. Approve.
 4. Refresh kubeconfig for `ccp-aws` and `ccp-gcp`, run `scripts/bootstrap-argocd.sh aws` and `gcp`, and check that every Argo CD app is Synced and Healthy.
 5. `gh workflow enable secrets-drift-check`.
+6. **Mesh (Stage 5):** once Argo CD shows `istio-config` Synced on GKE, run `scripts/istio-remote-secret.sh`. A new GKE cluster means a new API CA and new tokens, so the remote secret has to be recreated on every rebuild. The CA secrets survive, because the cloud secrets are kept.
 
 For a local plan of `gcp/20-cluster`, set `TF_VAR_aws_nat_cidrs` yourself (e.g. `'["<nat-ip>/32"]'`), or the plan removes the AWS NAT from the GKE API allow list.
 
