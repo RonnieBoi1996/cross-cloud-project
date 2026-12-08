@@ -3,6 +3,8 @@
 How to remove what this project built, safely and in the right order.
 Each stage adds its own section. **Tear down in reverse stage order**: the newest stage first.
 
+**Daily routine (O1, O2):** the infrastructure is torn down at the end of every working day, everything except the `00-bootstrap` layers, and rebuilt the next day ("Rebuilding after a teardown" below). The `ccp-*` cloud secrets are **kept**, so skip the "cloud secrets" steps on a daily teardown. The weatherapp certificate uses Let's Encrypt staging on daily rebuilds (O3).
+
 Before every step, check where your commands will land:
 
 ```bash
