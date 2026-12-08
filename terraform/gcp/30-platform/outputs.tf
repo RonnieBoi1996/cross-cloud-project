@@ -7,3 +7,8 @@ output "gateway_address_name" {
   description = "Referenced by name from Envoy Gateway's Service annotation."
   value       = google_compute_address.gateway.name
 }
+
+output "eastwest_address_name" {
+  description = "Referenced by name from the Istio east-west gateway's Service annotation."
+  value       = google_compute_address.eastwest.name
+}

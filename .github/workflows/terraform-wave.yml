@@ -55,10 +55,10 @@ jobs:
           terraform_version: 1.17.3
           terraform_wrapper: false
 
-      # AWS layers need it, and so does gcp/20-cluster: it reads the AWS NAT
-      # IP from aws/10-network's output before planning (D2.10).
+      # AWS layers need it, and so do gcp/20 and gcp/30: they read the AWS NAT
+      # IP from aws/10-network's output before planning (D2.10a, D5.4).
       - name: AWS login (read-only plan role)
-        if: matrix.cloud == 'aws' || inputs.wave == '20'
+        if: matrix.cloud == 'aws' || inputs.wave != '10'
         uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: ${{ secrets.AWS_TF_PLAN_ROLE_ARN }}
