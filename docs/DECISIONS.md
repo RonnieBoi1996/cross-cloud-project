@@ -270,6 +270,26 @@ There are still no pull secrets anywhere, but pulls don't go through Pod Identit
 - The ClusterImagePolicy relies on the CRD's default signature format (`legacy`) instead of writing `signatureFormat: legacy`: CI's kubeconform uses a public schema catalog that predates that field.
 - The chart's post-delete cleanup job image (`cgr.dev/chainguard/kubectl`, tag `latest-dev` only) is pinned by digest.
 
+### Stage 4: Application, ingress and TLS (decided 2026-12-08)
+
+| # | Decision | Choice |
+|---|---|---|
+| 4.1 | Ingress | **Envoy Gateway** on both clusters (Gateway API). TLS ends at Envoy with cert-manager's certificate. Rejected: ingress-nginx (retired March 2026, no security fixes), the clouds' own controllers (an ALB needs ACM certificates, not cert-manager's), and Istio's gateway (ties the app's front door to the mesh, and Stage 5 comes later). |
+| 4.2 | AWS load balancer | The **AWS Load Balancer Controller** creates a **Network Load Balancer** for Envoy's Service. It runs with its own Pod Identity role and is used only for that. |
+| 4.3 | ECR address in manifests | An **Argo CD config-management plugin** fills in the registry host when the app's manifests are built. The host comes from the secret `ccp-ecr-registry`, synced by External Secrets. The account ID never enters the repo. |
+| 4.4 | DNS delegation | Terraform (`aws/30-platform`) creates the child zone `ccp.roncohen.click` **and** its one NS record in the existing `roncohen.click` zone. It touches no other record in the parent zone. |
+| 4.5 | `/health` | **Approved.** The existing shallow `/health` (returns `{"status":"ok"}`, checks nothing external) is used for readiness and liveness probes, and later for the Route 53 health checks. |
+| 4.6 | Size and scaling | AWS **2–6** replicas, GCP **1–4**, HPA at **70 % CPU**. Each pod requests 100m CPU / 256 MiB, memory limit 512 MiB, 2 gunicorn workers. |
+| 4.7 | Optional services | **None** (no MySQL, MongoDB or Redis): the app is stateless. OTLP tracing is switched on in Stage 6. `SECRET_KEY` is still set, so every replica signs cookies with the same key. |
+
+#### Stage 4 versions (approved 2026-12-08)
+
+| Component | Version | Source / chart | Notes |
+|---|---|---|---|
+| Envoy Gateway | v1.10.0 | `oci://docker.io/envoyproxy/gateway-helm` 1.10.0 | Supports Kubernetes 1.34–1.37, Gateway API v1.6, end of life 2027-05-05. |
+| AWS Load Balancer Controller | v3.7.1 | `eks/aws-load-balancer-controller` 3.7.1 (`https://aws.github.io/eks-charts`) | |
+| Argo CD plugin sidecar | v3.6.4 | the Argo CD image already in use | Reuses its bundled kustomize; no new image. |
+
 #### Things found while researching versions (2026-12-06)
 
 - **Istio charts have moved.** The old Google-hosted Helm URL is being removed in December 2026, so this project uses `blob.istio.io`. Istio 1.30 reaches end of life on 2026-12-16, which is why 1.32 was chosen.
