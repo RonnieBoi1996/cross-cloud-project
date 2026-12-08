@@ -1,0 +1,26 @@
+# Let's Encrypt staging. Untrusted test certificates with high rate limits: use it to check the setup.
+# DNS-01 (fixed design): cert-manager proves control of the name by writing
+# a TXT record in the Route 53 zone ccp.roncohen.click. So the GCP standby can
+# get a certificate for the shared hostname too.
+#
+# No email address: Let's Encrypt no longer sends expiry emails, and
+# cert-manager renews automatically.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-staging
+spec:
+  acme:
+    server: https://acme-staging-v02.api.letsencrypt.org/directory
+    privateKeySecretRef:
+      name: letsencrypt-staging-account-key # the ACME account key, created by cert-manager
+    solvers:
+      - selector:
+          dnsZones: [ccp.roncohen.click] # only names in the project's zone
+        dns01:
+          route53:
+            region: eu-west-1
+            # No hostedZoneID: cert-manager finds the zone by name, so a
+            # rebuilt zone (new ID) needs no change here.
+            # AWS (EKS): no auth settings. cert-manager uses its Pod Identity
+            # role ccp-aws-cert-manager. The GCP overlay adds federation.

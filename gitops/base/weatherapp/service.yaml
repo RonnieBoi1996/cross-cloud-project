@@ -1,0 +1,11 @@
+# In-cluster address of the app. Reached only through the Gateway.
+apiVersion: v1
+kind: Service
+metadata:
+  name: weatherapp
+  namespace: weatherapp
+  labels: {app: weatherapp}
+spec:
+  selector: {app: weatherapp}
+  ports:
+    - {name: http, port: 80, targetPort: http}

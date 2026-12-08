@@ -1,0 +1,31 @@
+# cert-manager issuers for the gcp cluster: Let's Encrypt with DNS-01 on Route 53.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cert-manager-config
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/RonnieBoi1996/cross-cloud-project.git
+    targetRevision: main
+    path: gitops/overlays/gcp/cert-manager-config
+    # Rendered by the kustomize-aws-account plugin (D4.3): it fills in the
+    # AWS account ID, which isn't stored in Git.
+    plugin:
+      name: kustomize-aws-account
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: cert-manager
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - SkipDryRunOnMissingResource=true # CRDs may not exist yet on the first sync
+    retry:
+      limit: 10
+      backoff: {duration: 15s, factor: 2, maxDuration: 5m}

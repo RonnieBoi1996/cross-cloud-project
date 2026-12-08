@@ -1,0 +1,12 @@
+# Envoy Gateway settings shared by both clusters (chart gateway-helm 1.10.0, D4.1).
+# The controller reads Gateway API resources and runs the Envoy proxies that
+# carry the traffic. The proxies' load balancer settings are per cloud:
+# gitops/overlays/<cloud>/envoy-gateway-config.
+#
+# CRDs (Gateway API v1.6 and Envoy Gateway's own) come with the chart
+# (crds.enabled: true is the default).
+deployment:
+  envoyGateway:
+    resources:
+      requests: {cpu: 50m, memory: 128Mi}
+      limits: {memory: 512Mi}

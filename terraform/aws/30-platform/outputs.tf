@@ -24,3 +24,24 @@ output "ecr_repository_url" {
 output "policy_controller_role_arn" {
   value = aws_iam_role.policy_controller.arn
 }
+
+output "project_zone_name" {
+  value = aws_route53_zone.project.name
+}
+
+output "project_zone_name_servers" {
+  value = aws_route53_zone.project.name_servers
+}
+
+output "cert_manager_role_arn" {
+  value = aws_iam_role.cert_manager.arn
+}
+
+output "cert_manager_gke_role_arn" {
+  description = "Assumed by cert-manager on GKE. The manifests build it from the account ID (D4.3), so the ID never enters Git."
+  value       = aws_iam_role.cert_manager_gke.arn
+}
+
+output "load_balancer_controller_role_arn" {
+  value = aws_iam_role.load_balancer_controller.arn
+}

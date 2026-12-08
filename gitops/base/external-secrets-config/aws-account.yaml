@@ -1,0 +1,20 @@
+# The AWS account ID for Argo CD's "kustomize-aws-account" plugin (D4.3).
+# It isn't a credential, but the repo is public, so the ID lives only in the
+# cloud secret stores (secret "ccp-aws-account-id" on both clouds, written
+# with scripts/secret-put.sh) and is copied into the cluster from there.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: aws-account
+  namespace: argocd
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: cloud-secrets
+  target:
+    name: aws-account # the Secret the plugin sidecar mounts
+  data:
+    - secretKey: account-id
+      remoteRef:
+        key: ccp-aws-account-id

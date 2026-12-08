@@ -1,0 +1,11 @@
+# During node maintenance or scale-down, keep at least one app pod running.
+# AWS only: with a single replica (GCP), this would block draining the node.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: weatherapp
+  namespace: weatherapp
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {app: weatherapp}

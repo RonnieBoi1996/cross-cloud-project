@@ -1,7 +1,8 @@
 # Shared External Secrets resources. Each cluster's overlay adds its own
 # ClusterSecretStore called "cloud-secrets" on top of these.
-# Empty for now: the Stage 2 test ExternalSecret was removed after the
-# end-to-end check passed. Later stages add real ExternalSecrets here.
+# Secrets the platform itself needs. The app's own ExternalSecrets live with
+# the app (gitops/base/weatherapp).
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-resources: []
+resources:
+  - aws-account.yaml

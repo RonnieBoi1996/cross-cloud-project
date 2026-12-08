@@ -36,13 +36,13 @@ terraform/
     00-bootstrap/   S3 bucket for Terraform state, GitHub CI roles
     10-network/     VPC, subnets, NAT
     20-cluster/     EKS cluster, node groups, OIDC
-    30-platform/    IAM roles for cluster add-ons and CI, ECR (later: DNS zone)
+    30-platform/    IAM roles for cluster add-ons and CI, ECR, DNS zone
     40-dns/         Route 53 failover records, health checks, failback latch
   gcp/
     00-bootstrap/   GCP project, GCS bucket for Terraform state, GitHub CI identities
     10-network/     VPC, subnets, Cloud NAT
     20-cluster/     GKE cluster, node pool, Workload Identity
-    30-platform/    telemetry buckets, secret access, Artifact Registry
+    30-platform/    telemetry buckets, secret access, Artifact Registry, gateway IP
   modules/          small shared modules, if any
 gitops/
   bootstrap/        Argo CD root applications, one per cluster

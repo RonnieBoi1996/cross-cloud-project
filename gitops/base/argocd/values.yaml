@@ -10,7 +10,79 @@ dex:
 notifications:
   enabled: false
 
+
+# -----------------------------------------------------------------------------
+# Config-management plugin "kustomize-aws-account" (D4.3).
+#
+# Some manifests need the AWS account ID (the ECR address, the IAM role
+# cert-manager on GKE assumes), but the repo is public and the ID must not
+# be committed. Those manifests contain the placeholder AWS_ACCOUNT_ID.
+# This plugin runs `kustomize build` and swaps the placeholder for the real ID,
+# read from the Secret argocd/aws-account (synced by External Secrets from
+# the cloud secret "ccp-aws-account-id"; see gitops/base/external-secrets-config).
+#
+# An Application opts in with `spec.source.plugin.name: kustomize-aws-account`.
+# Everything else is rendered by Argo CD as usual.
+# -----------------------------------------------------------------------------
 configs:
   params:
     # Check Git for changes every 3 minutes (default), with jitter.
     timeout.reconciliation: 180s
+  cmp:
+    create: true # the ConfigMap argocd-cmp-cm, one key per plugin
+    plugins:
+      kustomize-aws-account:
+        generate:
+          command: [sh, -c]
+          args:
+            - |
+              set -eu
+              # The secret file appears (and updates) about a minute after
+              # External Secrets creates it. Until then, refuse to render,
+              # so Argo CD retries instead of applying the placeholder.
+              acct="$(cat /var/run/aws-account/account-id 2>/dev/null || true)"
+              case "$acct" in
+                [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) ;;
+                *) echo "AWS account ID not available (Secret argocd/aws-account)" >&2; exit 1 ;;
+              esac
+              kustomize build . | sed "s/AWS_ACCOUNT_ID/$acct/g"
+
+repoServer:
+  extraContainers:
+    - name: cmp-kustomize-aws-account
+      # The same Argo CD image as the repo-server (chart 10.20.4 = v3.6.4):
+      # it already contains kustomize, so no new image is needed.
+      image: quay.io/argoproj/argocd:v3.6.4
+      command: [/var/run/argocd/argocd-cmp-server]
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: [ALL]}
+        seccompProfile: {type: RuntimeDefault}
+      resources:
+        requests: {cpu: 10m, memory: 64Mi}
+        limits: {memory: 256Mi}
+      volumeMounts:
+        - {mountPath: /var/run/argocd, name: var-files}
+        - {mountPath: /home/argocd/cmp-server/plugins, name: plugins}
+        - mountPath: /home/argocd/cmp-server/config/plugin.yaml
+          subPath: kustomize-aws-account.yaml
+          name: argocd-cmp-cm
+        # Its own /tmp, separate from the repo-server's (Argo CD's advice).
+        - {mountPath: /tmp, name: cmp-tmp}
+        - {mountPath: /var/run/aws-account, name: aws-account, readOnly: true}
+  volumes:
+    - name: argocd-cmp-cm
+      configMap: {name: argocd-cmp-cm}
+    - name: cmp-tmp
+      emptyDir: {}
+    # optional: the repo-server must start even before the Secret exists
+    # (first bootstrap). A mounted Secret updates in place once it appears.
+    - name: aws-account
+      secret:
+        secretName: aws-account
+        optional: true
+        items:
+          - {key: account-id, path: account-id}

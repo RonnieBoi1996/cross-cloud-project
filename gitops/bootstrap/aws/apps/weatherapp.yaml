@@ -1,0 +1,31 @@
+# The weather app on the aws cluster (D4.1-D4.7).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: weatherapp
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/RonnieBoi1996/cross-cloud-project.git
+    targetRevision: main
+    path: gitops/overlays/aws/weatherapp
+    # Rendered by the kustomize-aws-account plugin (D4.3): it fills in the
+    # AWS account ID, which isn't stored in Git.
+    plugin:
+      name: kustomize-aws-account
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: weatherapp
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - SkipDryRunOnMissingResource=true # CRDs may not exist yet on the first sync
+    retry:
+      limit: 10
+      backoff: {duration: 15s, factor: 2, maxDuration: 5m}

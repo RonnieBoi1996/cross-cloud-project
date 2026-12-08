@@ -1,0 +1,3 @@
+# gcp-specific envoy-gateway values. Empty: the base values are enough for now.
+# Anything set here overrides gitops/base/envoy-gateway/values.yaml.
+{}
