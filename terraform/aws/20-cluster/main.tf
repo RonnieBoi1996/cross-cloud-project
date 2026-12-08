@@ -97,6 +97,22 @@ module "eks" {
     coredns    = {}
   }
 
+  # --- Extra node security group rule (Stage 5, D5.2) ---
+  # The control plane calls admission webhooks directly on the pod's port.
+  # The module opens the usual webhook ports (443, 4443, 6443, 8443, 9443,
+  # 10250), but istiod serves its sidecar-injection and validation webhooks on
+  # 15017. Without this rule, creating a pod in a meshed namespace times out.
+  node_security_group_additional_rules = {
+    ingress_cluster_15017_istio_webhook = {
+      description                   = "Control plane to istiod webhooks"
+      protocol                      = "tcp"
+      from_port                     = 15017
+      to_port                       = 15017
+      type                          = "ingress"
+      source_cluster_security_group = true
+    }
+  }
+
   # --- Nodes: one managed node group with autoscaling limits ---
   # The scaling itself (adding and removing nodes) is done by Cluster Autoscaler in Stage 2.
   eks_managed_node_groups = {
