@@ -19,3 +19,16 @@ variable "observability_namespace" {
   type        = string
   default     = "observability"
 }
+
+variable "aws_nat_cidrs" {
+  description = <<-EOT
+    The AWS NAT gateway IP(s) as /32 CIDRs: the only sources allowed to reach
+    the Istio east-west gateway (D5.4). CI reads them from aws/10-network's
+    output "nat_public_ips" just before planning this layer (D2.10a), so a
+    rebuilt NAT is picked up automatically. For a local plan, set
+    TF_VAR_aws_nat_cidrs yourself; without it the allow rule is removed and
+    nobody can reach the gateway (fails closed).
+  EOT
+  type        = list(string)
+  default     = []
+}
