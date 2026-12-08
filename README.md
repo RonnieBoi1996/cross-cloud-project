@@ -6,7 +6,7 @@ A Grafana stack on GCP (Mimir, Loki and Tempo) collects metrics, logs and traces
 
 It's a single-user learning project, and everything is built as code.
 
-> **Status:** Stage 2 (platform bootstrap) done. Stage 3 (images and CI/CD) is next.
+> **Status:** Stage 3 (images and CI/CD) done. Stage 4 (app, ingress and TLS) is next.
 
 ## Architecture at a glance
 
@@ -36,13 +36,13 @@ terraform/
     00-bootstrap/   S3 bucket for Terraform state, GitHub CI roles
     10-network/     VPC, subnets, NAT
     20-cluster/     EKS cluster, node groups, OIDC
-    30-platform/    IAM roles for cluster add-ons and CI (later: ECR, DNS zone)
+    30-platform/    IAM roles for cluster add-ons and CI, ECR (later: DNS zone)
     40-dns/         Route 53 failover records, health checks, failback latch
   gcp/
     00-bootstrap/   GCP project, GCS bucket for Terraform state, GitHub CI identities
     10-network/     VPC, subnets, Cloud NAT
     20-cluster/     GKE cluster, node pool, Workload Identity
-    30-platform/    telemetry buckets, secret access (later: Artifact Registry)
+    30-platform/    telemetry buckets, secret access, Artifact Registry
   modules/          small shared modules, if any
 gitops/
   bootstrap/        Argo CD root applications, one per cluster
@@ -64,7 +64,7 @@ The two clouds never read each other's Terraform state.
 | 0 | Preparation: decisions, versions, repo layout | done |
 | 1 | Foundation: state, networks, clusters, workload identity | done |
 | 2 | Platform: Argo CD, cert-manager, External Secrets, autoscaling, Terraform in CI | done |
-| 3 | Images and CI/CD | – |
+| 3 | Images and CI/CD | done |
 | 4 | App, ingress and TLS | – |
 | 5 | Istio multi-cluster mesh | – |
 | 6 | Observability and alerting | – |
@@ -75,11 +75,12 @@ The two clouds never read each other's Terraform state.
 
 | Task | How |
 |---|---|
-| Change infrastructure | Open a PR. The `terraform` workflow posts a read-only plan. After merge, approve the `apply` job in the GitHub environment `production`. Only `00-bootstrap` layers are applied locally. |
+| Change infrastructure | Open a PR. The `terraform` workflow posts read-only plans. After merge it runs in three waves (layers 10, 20, 30): approve each wave that has changes in the GitHub environment `production`. Only `00-bootstrap` layers are applied locally. |
 | Change cluster add-ons | Edit `gitops/`, open a PR, merge. Argo CD syncs from `main` within about 3 minutes. |
 | Add or change a secret | `scripts/secret-put.sh ccp-<name>` writes the value to both clouds from a hidden prompt. Reference it from an `ExternalSecret` that uses the `ClusterSecretStore` `cloud-secrets`. |
 | Check that secrets match | Runs daily (`secrets-drift-check` workflow). Locally: `scripts/secrets-drift-check.sh`. |
 | Open the Argo CD UI | `kubectl --context ccp-aws -n argocd port-forward svc/argocd-server 8080:443` (use `ccp-gcp` for GKE). User `admin`; the password is in the Secret `argocd-initial-admin-secret`. |
+| Release a new app image | Merge a change under `app/` to `main`. The `image` workflow builds, scans, pushes the same digest to ECR and Artifact Registry, signs it, and commits the digest to `gitops/`. |
 | Install Argo CD on a new cluster | `scripts/bootstrap-argocd.sh <aws\|gcp>` (one time only). |
 
 ## Prerequisites
