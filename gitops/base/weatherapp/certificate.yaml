@@ -15,6 +15,10 @@ spec:
     rotationPolicy: Always
   issuerRef:
     kind: ClusterIssuer
-    # Production: browser-trusted. The chain was first checked with
-    # letsencrypt-staging (2026-12-08) on both clusters.
-    name: letsencrypt-prod
+    # Staging by default (O3): the infra is rebuilt every day, and Let's
+    # Encrypt production allows only 5 certificates a week for the same name
+    # (each rebuild uses 2). Staging still runs the full DNS-01 chain,
+    # including the GKE->AWS federation; only browsers don't trust it.
+    # Switch to letsencrypt-prod for a demo day or Stage 8 (verified working
+    # on both clusters on 2026-12-08).
+    name: letsencrypt-staging

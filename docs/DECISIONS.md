@@ -302,3 +302,20 @@ There are still no pull secrets anywhere, but pulls don't go through Pod Identit
 - **The Grafana, Loki and Tempo charts moved to `grafana-community`.** Mimir and Alloy stay in the `grafana` repo.
 - **cert-manager's Route 53 solver supports `auth.kubernetes.serviceAccountRef`.** It uses STS `AssumeRoleWithWebIdentity`, and the docs say it "works even when cert-manager is deployed outside AWS". The GKE issuer and token-audience details are verified in Stage 4.
 
+
+### Operations: daily teardown (decided 2026-12-08)
+
+| # | Decision | Choice |
+|---|---|---|
+| O1 | When to tear down | **At the end of every working day**, when the user says "done for today". Scope as on 2026-12-07: everything except the `00-bootstrap` layers. Each layer still runs as a reviewed, saved destroy plan. Rebuilt the next day through the CI waves (D2.10). |
+| O2 | `ccp-*` cloud secrets | **Kept across teardowns** (about $0.40 per secret per month). Deleting them would mean re-entering them daily, and AWS blocks a deleted secret's name for 7–30 days. |
+| O3 | Let's Encrypt on daily rebuilds | The Certificate uses **`letsencrypt-staging`** by default. Production allows 5 certificates a week for the same name, and each rebuild uses 2. Production (verified 2026-12-08) is switched on only for a demo day or Stage 8. |
+
+### Stage 5: Istio mesh (decided 2026-12-08)
+
+| # | Decision | Choice |
+|---|---|---|
+| 5.1 | Root CA | The user creates the **root CA on their own machine** (ECDSA P-256, 10 years, key encrypted with a passphrase) with `scripts/mesh-ca.sh`, and keeps the key in their password manager. The script also signs **one intermediate CA per cluster** (1 year, path length 0). Only the intermediates and the root *certificate* go to the secrets managers (`ccp-mesh-ca-aws`, `ccp-mesh-ca-gcp`, `ccp-mesh-root-cert`); External Secrets delivers each cluster its own. The root key never reaches a cloud. Renewing an intermediate is a yearly manual step. Rejected: root key in Secrets Manager with in-cluster intermediates (a leak from either cluster exposes the whole mesh), AWS Private CA (about $400 a month). |
+| 5.2 | Istio install | The official **Helm charts through Argo CD** (`base`, `istiod`, `gateway`), like every other add-on. Rejected: `istioctl install` (outside GitOps), the Sail operator (one more controller). |
+| 5.3 | Remote secret | `scripts/istio-remote-secret.sh` creates a **read-only** service account token on GKE and stores the kubeconfig in the secrets managers as `ccp-istio-remote-gcp`. External Secrets puts it on EKS with Istio's multicluster label. GKE is recreated on every rebuild (new CA, new tokens), so the script is a **rebuild step**, which also makes it the rotation. Rejected: a CronJob refreshing short-lived tokens (needs cross-cloud credentials), GKE login plugins (Istio refuses exec plugins in remote secrets by default). |
+| 5.4 | East-west gateways | **One east-west gateway, on GCP only.** Traffic flows only from AWS to GCP, and only EKS holds a remote secret, so a gateway on AWS would carry nothing. It exposes only the telemetry services (plus the echo test service during Stage 5). Its load balancer uses a reserved address, and GCP firewall rules let **only the AWS NAT IP** reach its mTLS port; CI passes the NAT IP as in D2.10a. |
