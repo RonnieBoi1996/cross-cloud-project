@@ -282,6 +282,12 @@ There are still no pull secrets anywhere, but pulls don't go through Pod Identit
 | 4.6 | Size and scaling | AWS **2–6** replicas, GCP **1–4**, HPA at **70 % CPU**. Each pod requests 100m CPU / 256 MiB, memory limit 512 MiB, 2 gunicorn workers. |
 | 4.7 | Optional services | **None** (no MySQL, MongoDB or Redis): the app is stateless. OTLP tracing is switched on in Stage 6. `SECRET_KEY` is still set, so every replica signs cookies with the same key. |
 
+#### Stage 4 notes
+- **The account ID secret** is `ccp-aws-account-id` (on both clouds, so the drift check sees it on both). The plugin uses it for the ECR address on AWS and for the federated role's ARN in GCP's ClusterIssuers.
+- **EKS Pod Identity only reaches pods created after the association exists.** cert-manager was installed in Stage 2, before its Pod Identity link (Stage 4), so its pod had no AWS credentials until it was recreated. On a rebuild from zero this doesn't happen, because Terraform runs before Argo CD is installed. When a new Pod Identity link is added for a running add-on, recreate that add-on's pod.
+- **Envoy Gateway and its EnvoyProxy:** the EnvoyProxy is created one sync wave before the GatewayClass, because creating both at once left the GatewayClass with a stale "InvalidParameters" status on EKS.
+- **Certificates:** both clusters got a Let's Encrypt **staging** certificate first (GKE's through the federated role, which proves the GKE→AWS federation); then the Certificate was switched to `letsencrypt-prod`.
+
 #### Stage 4 versions (approved 2026-12-08)
 
 | Component | Version | Source / chart | Notes |

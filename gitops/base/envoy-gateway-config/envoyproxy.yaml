@@ -5,6 +5,12 @@ kind: EnvoyProxy
 metadata:
   name: proxy
   namespace: envoy-gateway-system
+  annotations:
+    # Created one step before the GatewayClass that points to it. If both
+    # arrive together, Envoy Gateway can judge the GatewayClass before it
+    # has seen this object, mark it "InvalidParameters" and keep that stale
+    # status (seen on EKS, 2026-12-08).
+    argocd.argoproj.io/sync-wave: "-1"
 spec:
   provider:
     type: Kubernetes

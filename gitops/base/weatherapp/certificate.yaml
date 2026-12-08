@@ -15,6 +15,6 @@ spec:
     rotationPolicy: Always
   issuerRef:
     kind: ClusterIssuer
-    # Staging first, to check the whole chain without Let's Encrypt's
-    # production rate limits. Switched to letsencrypt-prod once it works.
-    name: letsencrypt-staging
+    # Production: browser-trusted. The chain was first checked with
+    # letsencrypt-staging (2026-12-08) on both clusters.
+    name: letsencrypt-prod
