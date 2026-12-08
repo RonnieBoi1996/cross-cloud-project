@@ -91,7 +91,11 @@ resource "google_container_cluster" "this" {
     gcp_public_cidrs_access_enabled = false
 
     dynamic "cidr_blocks" {
-      for_each = var.authorized_networks
+      # Your fixed IPs plus the AWS NAT IP(s) that CI passes in (D2.10).
+      for_each = concat(
+        var.authorized_networks,
+        [for i, cidr in var.aws_nat_cidrs : { name = "aws-nat-${i}", cidr = cidr }],
+      )
       content {
         display_name = cidr_blocks.value.name
         cidr_block   = cidr_blocks.value.cidr

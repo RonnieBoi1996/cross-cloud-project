@@ -12,6 +12,11 @@
 # Account ID, project number and IPs are also masked (add-mask) in case they
 # appear in an error message.
 #
+# gcp/20-cluster also needs AWS credentials (the read-only plan role): before
+# planning it, the script reads the AWS NAT IP from aws/10-network's output and
+# passes it in as TF_VAR_aws_nat_cidrs (D2.10). Only needed for plan; the saved
+# plan already contains the value.
+#
 # plan:  read-only. Runs with -lock=false, because the plan identity can't
 #        write anything, not even a state lock. If there are changes and
 #        TF_PLAN_PASSPHRASE is set, saves the plan encrypted as tfplan.gpg.
@@ -31,10 +36,11 @@ output()  { echo "$1=$2" >> "${GITHUB_OUTPUT:-/dev/null}"; }
 # --- Mask identifying values, in case an error message prints them. ---
 mask_sensitive() {
   local value
-  if [[ "$LAYER" == aws/* ]]; then
+  if [[ "$LAYER" == aws/* || "$LAYER" == gcp/20-cluster ]]; then
     value="$(aws sts get-caller-identity --query Account --output text)"
     echo "::add-mask::$value"
-  else
+  fi
+  if [[ "$LAYER" == gcp/* ]]; then
     value="$(gcloud projects describe ccp-roncohen --format='value(projectNumber)')"
     echo "::add-mask::$value"
   fi
@@ -59,7 +65,29 @@ run_quiet() { # run_quiet <logfile> <command...>
   fi
 }
 
+# --- gcp/20-cluster: read the AWS NAT IP(s) from aws/10-network (D2.10). ---
+# The value is masked before it's used, and only reaches Terraform through an
+# environment variable. Fails if aws/10-network has no NAT yet: in the waves,
+# that layer is always applied before this one is planned.
+load_aws_nat_cidrs() {
+  local nat_dir=terraform/aws/10-network ips ip
+  run_quiet /tmp/nat-init.log terraform -chdir="$nat_dir" init -input=false -no-color
+  if ! ips="$(terraform -chdir="$nat_dir" output -json nat_public_ips 2>/dev/null | jq -r '.[]?')" ||
+    [[ -z "$ips" ]]; then
+    echo "aws/10-network has no NAT IP yet; apply it before planning $LAYER." >&2
+    summary "### ❌ \`$LAYER\`: the AWS NAT IP isn't available (apply aws/10-network first)"
+    return 1
+  fi
+  for ip in $ips; do echo "::add-mask::$ip"; done
+  TF_VAR_aws_nat_cidrs="$(jq -Rnc '[inputs | . + "/32"]' <<<"$ips")"
+  export TF_VAR_aws_nat_cidrs
+  echo "AWS NAT IP(s) read from aws/10-network: $(grep -c . <<<"$ips")"
+}
+
 mask_sensitive
+if [[ "$MODE" == plan && "$LAYER" == gcp/20-cluster ]]; then
+  load_aws_nat_cidrs
+fi
 cd "$DIR"
 run_quiet /tmp/init.log terraform init -input=false -no-color
 

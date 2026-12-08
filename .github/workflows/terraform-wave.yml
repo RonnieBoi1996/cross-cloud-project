@@ -1,0 +1,167 @@
+# One "wave" of the Terraform pipeline (D2.10): the layers with the same
+# number on both clouds, e.g. aws/20-cluster and gcp/20-cluster.
+# Called three times by terraform.yml, in order: 10, then 20, then 30.
+#
+#   plan:    plan both layers of this wave (read-only identities).
+#   changes: did either plan find something to do? (main only)
+#   apply:   WAITS for the owner's approval ("production"), then applies
+#            exactly the saved plans. Skipped when nothing changed.
+#
+# Because a wave only starts after the previous wave has been applied, each
+# plan sees the real outputs of the layers below it. That's what makes a
+# rebuild from zero, or a change that spans layers, work in one run.
+#
+# The repo is public, so its logs are public: scripts/ci-terraform.sh only
+# prints resource addresses and actions, never values.
+name: terraform-wave
+
+on:
+  workflow_call:
+    inputs:
+      wave:
+        description: "Layer number: 10, 20 or 30"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write # request GitHub OIDC tokens for the cloud logins
+
+env:
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+
+jobs:
+  plan:
+    name: plan ${{ matrix.cloud }}/${{ inputs.wave }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        cloud: [aws, gcp]
+    env:
+      # The folder name of this wave's layer, e.g. "20-cluster".
+      LAYER: ${{ matrix.cloud }}/${{ inputs.wave == '10' && '10-network' || inputs.wave == '20' && '20-cluster' || '30-platform' }}
+      # IPs live in repo secrets, not in Git (public repo).
+      TF_VAR_api_allowed_cidrs: ${{ secrets.TF_VAR_API_ALLOWED_CIDRS }}
+      TF_VAR_authorized_networks: ${{ secrets.TF_VAR_AUTHORIZED_NETWORKS }}
+      # Set only on main, so that only main saves plans for apply.
+      TF_PLAN_PASSPHRASE: ${{ github.event_name != 'pull_request' && secrets.TF_PLAN_PASSPHRASE || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      # AWS layers need it, and so does gcp/20-cluster: it reads the AWS NAT
+      # IP from aws/10-network's output before planning (D2.10).
+      - name: AWS login (read-only plan role)
+        if: matrix.cloud == 'aws' || inputs.wave == '20'
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.AWS_TF_PLAN_ROLE_ARN }}
+          aws-region: eu-west-1
+          role-session-name: tf-plan
+          mask-aws-account-id: true
+
+      - name: GCP login (read-only plan service account)
+        if: matrix.cloud == 'gcp'
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ secrets.GCP_TF_PLAN_SA }}
+
+      - name: Set up gcloud
+        if: matrix.cloud == 'gcp'
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - name: terraform plan
+        run: scripts/ci-terraform.sh plan "$LAYER"
+
+      - name: Keep the encrypted plan for the apply job (main only)
+        if: github.event_name != 'pull_request' && hashFiles(format('terraform/{0}/tfplan.gpg', env.LAYER)) != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tfplan-${{ matrix.cloud }}-${{ inputs.wave }}
+          path: terraform/${{ env.LAYER }}/tfplan.gpg
+          retention-days: 1
+          if-no-files-found: error
+
+  # Is there anything to apply in this wave? (Were any plans uploaded?)
+  changes:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: plan
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+    outputs:
+      any: ${{ steps.check.outputs.any }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WAVE: ${{ inputs.wave }}
+        run: |
+          n=$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts" \
+                --jq "[.artifacts[] | select(.name | test(\"^tfplan-(aws|gcp)-${WAVE}\$\"))] | length")
+          echo "Layers with changes in wave $WAVE: $n"
+          if [ "$n" -gt 0 ]; then echo "any=true" >> "$GITHUB_OUTPUT"; else echo "any=false" >> "$GITHUB_OUTPUT"; fi
+
+  apply:
+    name: apply wave ${{ inputs.wave }}
+    needs: changes
+    if: needs.changes.outputs.any == 'true'
+    runs-on: ubuntu-24.04
+    # The approval gate: this job waits until the owner approves it in GitHub.
+    # The apply identities trust ONLY jobs in this environment.
+    environment: production
+    env:
+      TF_PLAN_PASSPHRASE: ${{ secrets.TF_PLAN_PASSPHRASE }}
+      WAVE: ${{ inputs.wave }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - name: AWS login (apply role, production only)
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.AWS_TF_APPLY_ROLE_ARN }}
+          aws-region: eu-west-1
+          role-session-name: tf-apply
+          mask-aws-account-id: true
+
+      - name: GCP login (apply service account, production only)
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ secrets.GCP_TF_APPLY_SA }}
+
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - name: Download this wave's reviewed plans
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: tfplan-*-${{ inputs.wave }}
+          path: plans
+
+      - name: terraform apply (AWS first, then GCP; stops at the first failure)
+        run: |
+          set -euo pipefail
+          case "$WAVE" in
+            10) name=10-network ;;
+            20) name=20-cluster ;;
+            30) name=30-platform ;;
+            *) echo "Unknown wave: $WAVE" >&2; exit 1 ;;
+          esac
+          for cloud in aws gcp; do
+            artifact="plans/tfplan-$cloud-$WAVE/tfplan.gpg"
+            [ -f "$artifact" ] || continue
+            cp "$artifact" "terraform/$cloud/$name/tfplan.gpg"
+            scripts/ci-terraform.sh apply "$cloud/$name"
+          done

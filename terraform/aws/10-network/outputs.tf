@@ -12,7 +12,9 @@ output "public_subnet_ids" {
 }
 
 # The fixed public IP that EKS traffic leaves from. GCP needs it for the GKE
-# API authorized networks (passed by hand, never by cross-cloud remote state).
+# API authorized networks. CI reads this output and passes it to
+# gcp/20-cluster as TF_VAR_aws_nat_cidrs (D2.10); the GCP Terraform code never
+# reads AWS state itself.
 output "nat_public_ips" {
   value = module.vpc.nat_public_ips
 }
