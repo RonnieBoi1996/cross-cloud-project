@@ -19,5 +19,3 @@ spec:
       hosts:
         # Telemetry services (Stage 6).
         - "*.observability.svc.cluster.local"
-        # Stage 5 echo test only; removed after the test.
-        - "*.mesh-echo.svc.cluster.local"
