@@ -43,6 +43,19 @@ kubectl config get-contexts   # always pass --context ccp-aws or --context ccp-g
 
 ---
 
+## Rebuilding after a teardown
+
+If the bootstrap layers still exist, CI rebuilds everything else in one run (D2.10):
+1. `gh workflow run terraform --ref main`. Wave 10 plans both networks; check the job summaries (creates only), then approve `production`.
+2. Wave 20 then plans the clusters against the new networks. CI passes the **new** AWS NAT IP to GKE by itself (D2.10a). Approve.
+3. Wave 30 plans the platform layers. Approve.
+4. Refresh kubeconfig for `ccp-aws` and `ccp-gcp`, run `scripts/bootstrap-argocd.sh aws` and `gcp`, and check that every Argo CD app is Synced and Healthy.
+5. `gh workflow enable secrets-drift-check`.
+
+For a local plan of `gcp/20-cluster`, set `TF_VAR_aws_nat_cidrs` yourself (e.g. `'["<nat-ip>/32"]'`), or the plan removes the AWS NAT from the GKE API allow list.
+
+---
+
 ## Stage 1: Foundation
 
 Destroy in this order: `20-cluster`, then `10-network`, then `00-bootstrap`, on each cloud.
