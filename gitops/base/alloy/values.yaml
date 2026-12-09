@@ -83,6 +83,14 @@ alloy:
           regex         = "true"
           action        = "keep"
         }
+        // GKE's managed kube-dns advertises prometheus.io/port 10054, but no
+        // container listens there (its metrics go to Cloud Monitoring), so
+        // the scrape always fails and "target down" would fire forever.
+        rule {
+          source_labels = ["__meta_kubernetes_pod_annotation_components_gke_io_component_name"]
+          regex         = "kubedns"
+          action        = "drop"
+        }
         rule {
           source_labels = ["__meta_kubernetes_pod_phase"]
           regex         = "Running"
