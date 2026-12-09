@@ -339,3 +339,27 @@ Names: mesh ID `ccp-mesh`; trust domain `cluster.local` (shared); cluster IDs `c
 - **Follow-ups (approved 2026-12-08).**
   - The east-west Service no longer exposes the health port 15021. GKE's automatic firewall rule opened it to anyone, and the load balancer's health check uses kube-proxy on each node instead (`externalTrafficPolicy: Cluster`). Only 15443 remains, reachable from the AWS NAT alone.
   - **Start order on rebuild:** Argo CD now reports a child Application's real health to `root` (a health check for `argoproj.io/Application` in `argocd-cm`). The GCP `istio-eastwest` app is in **sync wave 1**, so it's created only after every wave-0 app, istiod included, is Healthy. Created earlier, its pod gets no proxy and is stuck on the image `auto`. AWS has no waves: its `istio-config` stays Degraded until the remote secret exists, and it mustn't block istiod.
+
+### Stage 6: Observability and alerting (decided 2026-12-08)
+
+| # | Decision | Choice |
+|---|---|---|
+| 6.1 | Collector | **Grafana Alloy** on both clusters. It scrapes metrics, reads pod logs and receives OTLP traces, and sends them to Mimir, Loki and Tempo. On AWS, metrics are buffered on disk (remote-write WAL); logs and traces are buffered in memory and retried. Rejected: the OpenTelemetry Collector (more configuration, less natural fit with the Grafana stack). |
+| 6.2 | Mimir as a monolith | **Our own manifests** (StatefulSet, config, Service) with the official `grafana/mimir` image: `-target=all`, one pod, the classic architecture (no Kafka), replication factor 1, multi-tenancy off. The pinned `mimir-distributed` chart has no monolithic mode, and by default deploys 16 workloads including Kafka and MinIO. Rejected: a trimmed chart (still about 10 pods, not monolithic). |
+| 6.3 | Grafana access | **`kubectl port-forward`** only: nothing exposed. Admin password generated into `ccp-grafana-admin-password`; anonymous access off. Rejected: exposing it through Envoy Gateway (a public login page; staging certificates on daily rebuilds). |
+| 6.4 | First dashboards | As code: (1) per-cluster overview (nodes, pods, CPU, memory); (2) weatherapp traffic from Envoy Gateway metrics (requests, errors, latency per cloud); (3) telemetry pipeline health (collector buffers, rejected samples, ingestion). Traces and logs through Grafana Explore. |
+| 6.5 | First alert rules | Grafana-managed, to Slack: a scrape target down 5 min; no samples from `ccp-aws` for 5 min; a collector buffer growing for 10 min; weatherapp 5xx above 5 % for 5 min; a pod restarting repeatedly. The Route 53 → SNS alarm path is Stage 7. |
+| 6.6 | Slack | A **Slack incoming webhook** for **#ccp-alerts**, stored as `ccp-slack-webhook-url` (written by the user with `scripts/secret-put.sh`) and delivered to Grafana by External Secrets. The URL never enters Git. Rejected for now: a bot token. |
+
+#### Stage 6 versions (checked 2026-12-08)
+
+All Stage 0 pins are still the newest releases, with no new security advisories: Mimir 3.2.7 (image), Loki chart 21.6.6 (3.7.11), Tempo chart 3.2.1 (3.1.1), Grafana chart 14.7.1 (13.3.2), Alloy chart 1.16.0 (v1.22.0). Added (approved 2026-12-09): `prometheus-community/kube-state-metrics` 9.1.1 (v2.20.0) and `prometheus-community/prometheus-node-exporter` 6.0.0 (v1.13.1).
+
+#### Stage 6 design notes (2026-12-08, found while building)
+
+- **One Alloy per cluster.** A single Deployment does everything: it scrapes metrics, reads pod logs through the Kubernetes API (`loki.source.kubernetes`) and receives OTLP traces. No DaemonSet and no host log mounts are needed. That is enough at this size.
+- **The AWS buffer is on an emptyDir, not a disk.** EKS here has no EBS CSI driver, so no PersistentVolume is possible. The metrics WAL (kept up to 8 h) survives a Mimir or link outage while the Alloy pod lives, but is lost if the pod restarts. Logs and traces are buffered in memory and retried (traces for up to 30 min).
+- **kube-state-metrics and node-exporter run in `kube-system`, outside the mesh.** node-exporter uses the host network and can't have a sidecar. Alloy, which is in the mesh, scrapes both over plain HTTP.
+- **Dashboard 2 (6.4)** uses the weatherapp's own metrics (requests, 5xx ratio, latency by endpoint), plus one panel of Envoy Gateway response classes and a panel of the app's warning and error logs. Rule 4 (6.5) uses the app's metric `weatherapp_http_requests_total`.
+- **Rule 2 (6.5)** is `absent(up{cluster="ccp-aws"})` for 1 min. A series goes stale 5 min after its last sample, so the rule fires about 6 min after AWS goes quiet.
+- **Who may write.** Mimir, Loki and Tempo have Istio AuthorizationPolicies: only Alloy (from either cluster) and the component itself may call them, and Grafana may only read. Grafana can't call the push paths.
