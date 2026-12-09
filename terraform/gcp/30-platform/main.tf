@@ -79,3 +79,12 @@ resource "google_storage_bucket_iam_member" "telemetry_rw" {
   role   = "roles/storage.objectUser" # read, write and delete objects. Can't change the bucket or its IAM.
   member = "${local.wi_principal_prefix}/ns/${var.observability_namespace}/sa/${each.value}"
 }
+
+# Tempo reads its bucket's metadata at startup (storage.buckets.get), which
+# objectUser doesn't include. Mimir and Loki don't need it. bucketViewer adds
+# only bucket metadata, no object access, and only on Tempo's own bucket.
+resource "google_storage_bucket_iam_member" "tempo_bucket_viewer" {
+  bucket = google_storage_bucket.telemetry["tempo"].name
+  role   = "roles/storage.bucketViewer"
+  member = "${local.wi_principal_prefix}/ns/${var.observability_namespace}/sa/${local.telemetry["tempo"]}"
+}
