@@ -6,7 +6,7 @@ A Grafana stack on GCP (Mimir, Loki and Tempo) collects metrics, logs and traces
 
 It's a single-user learning project, and everything is built as code.
 
-> **Status:** Stage 5 (Istio multi-cluster mesh) done. Stage 6 (observability and alerting) is next.
+> **Status:** Stage 6 (observability and alerting) done. Stage 7 (DNS failover and the failback latch) is next.
 
 ## Architecture at a glance
 
@@ -67,7 +67,7 @@ The two clouds never read each other's Terraform state.
 | 3 | Images and CI/CD | done |
 | 4 | App, ingress and TLS | done |
 | 5 | Istio multi-cluster mesh | done |
-| 6 | Observability and alerting | – |
+| 6 | Observability and alerting | done |
 | 7 | DNS failover and failback latch | – |
 | 8 | Game day and final docs | – |
 
@@ -82,6 +82,7 @@ The two clouds never read each other's Terraform state.
 | Open the Argo CD UI | `kubectl --context ccp-aws -n argocd port-forward svc/argocd-server 8080:443` (use `ccp-gcp` for GKE). User `admin`; the password is in the Secret `argocd-initial-admin-secret`. |
 | Release a new app image | Merge a change under `app/` to `main`. The `image` workflow builds, scans, pushes the same digest to ECR and Artifact Registry, signs it, and commits the digest to `gitops/`. |
 | Install Argo CD on a new cluster | `scripts/bootstrap-argocd.sh <aws\|gcp>` (one time only). |
+| Open Grafana | `kubectl --context ccp-gcp -n observability port-forward svc/grafana 3000:80`, then http://localhost:3000. User `admin`; the password is the cloud secret `ccp-grafana-admin-password` (`gcloud secrets versions access latest --secret ccp-grafana-admin-password --project ccp-roncohen`). Alerts go to Slack #ccp-alerts. |
 
 ## Prerequisites
 
