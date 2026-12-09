@@ -353,7 +353,7 @@ Names: mesh ID `ccp-mesh`; trust domain `cluster.local` (shared); cluster IDs `c
 
 #### Stage 6 versions (checked 2026-12-08)
 
-All Stage 0 pins are still the newest releases, with no new security advisories: Mimir 3.2.7 (image), Loki chart 21.6.6 (3.7.11), Tempo chart 3.2.1 (3.1.1), Grafana chart 14.7.1 (13.3.2), Alloy chart 1.16.0 (v1.22.0). Added (pending approval): `prometheus-community/kube-state-metrics` 9.1.1 (v2.20.0) and `prometheus-community/prometheus-node-exporter` 6.0.0 (v1.13.1).
+All Stage 0 pins are still the newest releases, with no new security advisories: Mimir 3.2.7 (image), Loki chart 21.6.6 (3.7.11), Tempo chart 3.2.1 (3.1.1), Grafana chart 14.7.1 (13.3.2), Alloy chart 1.16.0 (v1.22.0). Added (approved 2026-12-09): `prometheus-community/kube-state-metrics` 9.1.1 (v2.20.0) and `prometheus-community/prometheus-node-exporter` 6.0.0 (v1.13.1).
 
 #### Stage 6 design notes (2026-12-08, found while building)
 
