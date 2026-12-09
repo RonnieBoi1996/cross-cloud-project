@@ -1,7 +1,7 @@
 # Written by .github/workflows/image.yml. Do not edit by hand.
-# Image tag: git-2a9b8bfcb83f (built from commit 2a9b8bfcb83f70e4d39fda4f7ddb8ecfe07b80cc)
+# Image tag: git-7703aaea063b (built from commit 7703aaea063bdc2fb0ad133cf3d4e5998de06c94)
 apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 images:
   - name: weatherapp
-    digest: sha256:7083bc8d6047cac70b9636411211fcd16c72488ffe4e11551d6c8e48a4c230c0
+    digest: sha256:8b4e56c8dc1f42a39ce38399743fa0eeef4b64a69c9a87fe276ac8c6d8f0ee28
