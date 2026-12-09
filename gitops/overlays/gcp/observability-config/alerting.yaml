@@ -1,0 +1,164 @@
+# Grafana alerting, provisioned from Git (D6.5, D6.6). Grafana's alerts
+# sidecar loads every ConfigMap labelled grafana_alert.
+# The Slack URL is the environment variable SLACK_WEBHOOK_URL (from the
+# secret ccp-slack-webhook-url); it never appears here.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-alerting
+  namespace: observability
+  labels:
+    grafana_alert: "1"
+data:
+  ccp-alerting.yaml: |
+    apiVersion: 1
+
+    contactPoints:
+      - orgId: 1
+        name: slack-ccp-alerts
+        receivers:
+          - uid: slack-ccp-alerts
+            type: slack
+            settings:
+              url: $SLACK_WEBHOOK_URL
+              recipient: "#ccp-alerts"
+
+    # Everything goes to #ccp-alerts, grouped per rule and cluster.
+    policies:
+      - orgId: 1
+        receiver: slack-ccp-alerts
+        group_by: [alertname, cluster]
+        group_wait: 30s
+        group_interval: 5m
+        repeat_interval: 4h
+
+    groups:
+      - orgId: 1
+        name: ccp
+        folder: ccp
+        interval: 1m
+        rules:
+          # 1. A scrape target is down for 5 minutes.
+          - uid: ccp-target-down
+            title: Scrape target down
+            condition: C
+            for: 5m
+            noDataState: OK
+            execErrState: Error
+            labels: {severity: warning}
+            annotations:
+              summary: "{{ $labels.cluster }}: {{ $labels.namespace }}/{{ $labels.pod }} ({{ $labels.instance }}) can't be scraped"
+            data:
+              - refId: A
+                relativeTimeRange: {from: 600, to: 0}
+                datasourceUid: mimir
+                model: {refId: A, expr: "1 - up", instant: true}
+              - refId: C
+                datasourceUid: __expr__
+                model:
+                  refId: C
+                  type: threshold
+                  expression: A
+                  conditions: [{evaluator: {type: gt, params: [0]}}]
+
+          # 2. No telemetry from AWS for 5 minutes (the mesh link, the east-west
+          #    gateway or the AWS collector is broken). absent() looks back 5 min.
+          - uid: ccp-aws-telemetry-missing
+            title: No telemetry from ccp-aws
+            condition: C
+            for: 1m
+            noDataState: OK
+            execErrState: Error
+            labels: {severity: critical, cluster: ccp-aws}
+            annotations:
+              summary: "No metrics have arrived from ccp-aws for 5 minutes"
+            data:
+              - refId: A
+                relativeTimeRange: {from: 600, to: 0}
+                datasourceUid: mimir
+                model: {refId: A, expr: 'absent(up{cluster="ccp-aws"})', instant: true}
+              - refId: C
+                datasourceUid: __expr__
+                model:
+                  refId: C
+                  type: threshold
+                  expression: A
+                  conditions: [{evaluator: {type: gt, params: [0]}}]
+
+          # 3. A collector's metrics buffer keeps growing for 10 minutes.
+          - uid: ccp-collector-buffer-growing
+            title: Collector buffer growing
+            condition: C
+            for: 10m
+            noDataState: OK
+            execErrState: Error
+            labels: {severity: warning}
+            annotations:
+              summary: "{{ $labels.cluster }}: Alloy has {{ $values.A }} samples waiting to be sent, and the number keeps growing"
+            data:
+              - refId: A
+                relativeTimeRange: {from: 900, to: 0}
+                datasourceUid: mimir
+                model:
+                  refId: A
+                  expr: "sum by (cluster) (prometheus_remote_storage_samples_pending) and sum by (cluster) (delta(prometheus_remote_storage_samples_pending[10m])) > 0"
+                  instant: true
+              - refId: C
+                datasourceUid: __expr__
+                model:
+                  refId: C
+                  type: threshold
+                  expression: A
+                  conditions: [{evaluator: {type: gt, params: [10000]}}]
+
+          # 4. weatherapp answers more than 5 % of requests with a 5xx error.
+          - uid: ccp-weatherapp-5xx
+            title: weatherapp 5xx above 5 %
+            condition: C
+            for: 5m
+            noDataState: OK
+            execErrState: Error
+            labels: {severity: critical}
+            annotations:
+              summary: "{{ $labels.cluster }}: {{ humanizePercentage $values.A.Value }} of weatherapp requests fail with 5xx"
+            data:
+              - refId: A
+                relativeTimeRange: {from: 600, to: 0}
+                datasourceUid: mimir
+                model:
+                  refId: A
+                  expr: 'sum by (cluster) (rate(weatherapp_http_requests_total{status=~"5.."}[5m])) / sum by (cluster) (rate(weatherapp_http_requests_total[5m]))'
+                  instant: true
+              - refId: C
+                datasourceUid: __expr__
+                model:
+                  refId: C
+                  type: threshold
+                  expression: A
+                  conditions: [{evaluator: {type: gt, params: [0.05]}}]
+
+          # 5. A container restarted more than 3 times in 15 minutes.
+          - uid: ccp-pod-restarting
+            title: Pod restarting
+            condition: C
+            for: 0s
+            noDataState: OK
+            execErrState: Error
+            labels: {severity: warning}
+            annotations:
+              summary: "{{ $labels.cluster }}: {{ $labels.namespace }}/{{ $labels.pod }} ({{ $labels.container }}) restarted {{ $values.A }} times in 15 minutes"
+            data:
+              - refId: A
+                relativeTimeRange: {from: 900, to: 0}
+                datasourceUid: mimir
+                model:
+                  refId: A
+                  expr: "increase(kube_pod_container_status_restarts_total[15m])"
+                  instant: true
+              - refId: C
+                datasourceUid: __expr__
+                model:
+                  refId: C
+                  type: threshold
+                  expression: A
+                  conditions: [{evaluator: {type: gt, params: [3]}}]

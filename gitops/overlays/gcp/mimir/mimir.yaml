@@ -1,0 +1,57 @@
+# Mimir configuration (D6.2): monolithic (-target=all), one instance,
+# classic architecture (no Kafka), replication factor 1, multi-tenancy off,
+# blocks in GCS, 7-day retention. Tested locally with Mimir 3.2.7 on
+# 2026-12-08 (push and query) before deploying.
+target: all
+multitenancy_enabled: false
+usage_stats:
+  enabled: false
+# Default is the working directory, which is read-only in the pod.
+activity_tracker:
+  filepath: /data/metrics-activity.log
+server:
+  http_listen_port: 8080
+  grpc_listen_port: 9095
+  log_level: info
+common:
+  storage:
+    backend: gcs
+    gcs:
+      bucket_name: ccp-roncohen-gcp-mimir # Workload Identity: SA observability/mimir
+blocks_storage:
+  storage_prefix: blocks
+  tsdb:
+    dir: /data/tsdb
+  bucket_store:
+    sync_dir: /data/tsdb-sync
+ruler_storage:
+  storage_prefix: ruler
+alertmanager_storage:
+  storage_prefix: alertmanager
+# One instance: every ring lives in memory, no gossip.
+compactor:
+  data_dir: /data/compactor
+  sharding_ring: {kvstore: {store: inmemory}}
+distributor:
+  ring: {kvstore: {store: inmemory}}
+ingester:
+  ring:
+    kvstore: {store: inmemory}
+    replication_factor: 1
+store_gateway:
+  sharding_ring:
+    kvstore: {store: inmemory}
+    replication_factor: 1
+ruler:
+  rule_path: /data/ruler # default is the (read-only) working directory
+  ring: {kvstore: {store: inmemory}}
+alertmanager:
+  data_dir: /data/alertmanager
+  sharding_ring:
+    kvstore: {store: inmemory}
+    replication_factor: 1
+limits:
+  compactor_blocks_retention_period: 7d # the bucket's 8-day lifecycle rule is a backstop
+  max_global_series_per_user: 500000
+  ingestion_rate: 50000
+  ingestion_burst_size: 500000

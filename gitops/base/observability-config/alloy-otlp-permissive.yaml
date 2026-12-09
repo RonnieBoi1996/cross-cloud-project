@@ -1,0 +1,17 @@
+# The weatherapp isn't in the mesh (fixed design), so its traces reach Alloy
+# as plain OTLP. Only Alloy's two OTLP ports accept plaintext; everything
+# else in the mesh stays strict mTLS.
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: alloy-otlp
+  namespace: observability
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: alloy
+  mtls:
+    mode: STRICT
+  portLevelMtls:
+    "4317": {mode: PERMISSIVE}
+    "4318": {mode: PERMISSIVE}

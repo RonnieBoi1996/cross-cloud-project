@@ -1,0 +1,8 @@
+# node-exporter (Stage 6): node CPU, memory, disk and network. One pod per
+# node on the host network (port 9100). Alloy finds it through the annotations.
+podAnnotations:
+  prometheus.io/scrape: "true"
+  prometheus.io/port: "9100"
+resources:
+  requests: {cpu: 20m, memory: 32Mi}
+  limits: {memory: 128Mi}

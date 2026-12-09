@@ -1,0 +1,75 @@
+# Who may talk to Mimir, Loki and Tempo (fixed design: writes only from the
+# collector). ALLOW policies: anything not listed is refused.
+#   alloy   (cluster.local/ns/observability/sa/alloy): the collectors on BOTH
+#           clusters share this identity (one trust domain). They write.
+#   grafana: reads; the push paths are excluded.
+#   the component itself: calls between its own parts.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: mimir
+  namespace: observability
+spec:
+  selector:
+    matchLabels: {app.kubernetes.io/name: mimir}
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/observability/sa/alloy
+              - cluster.local/ns/observability/sa/mimir
+    - from:
+        - source:
+            principals: [cluster.local/ns/observability/sa/grafana]
+      to:
+        - operation:
+            ports: ["8080"]
+            notPaths: [/api/v1/push, /otlp/v1/metrics]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: loki
+  namespace: observability
+spec:
+  selector:
+    matchLabels: {app.kubernetes.io/name: loki}
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/observability/sa/alloy
+              - cluster.local/ns/observability/sa/loki
+    - from:
+        - source:
+            principals: [cluster.local/ns/observability/sa/grafana]
+      to:
+        - operation:
+            ports: ["3100"]
+            notPaths: [/loki/api/v1/push, /otlp/v1/logs]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: tempo
+  namespace: observability
+spec:
+  selector:
+    matchLabels: {app.kubernetes.io/name: tempo}
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/observability/sa/alloy
+              - cluster.local/ns/observability/sa/tempo
+    # Grafana only on the query port. (Spans arrive on 4317/4318, which
+    # Grafana can't reach; no path rule here, because Istio sees 3200 as TCP.)
+    - from:
+        - source:
+            principals: [cluster.local/ns/observability/sa/grafana]
+      to:
+        - operation:
+            ports: ["3200"]

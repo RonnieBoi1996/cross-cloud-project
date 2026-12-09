@@ -1,0 +1,41 @@
+# Grafana (D6.3-D6.6): chart grafana 14.7.1 (13.3.2).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: grafana
+  namespace: argocd
+  annotations:
+    # After observability-config (wave 0) has created the namespace with its
+    # istio-injection label, so the first pods get sidecars.
+    argocd.argoproj.io/sync-wave: "1"
+  finalizers:
+    # Deleting this Application also deletes the resources it created.
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  sources:
+    # 1) The Helm chart, pinned to the version in docs/DECISIONS.md.
+    - repoURL: https://grafana-community.github.io/helm-charts
+      chart: grafana
+      targetRevision: 14.7.1
+      helm:
+        releaseName: grafana
+        valueFiles:
+          - $values/gitops/overlays/gcp/grafana/values.yaml
+    # 2) This repo, only as the source of the values files above.
+    - repoURL: https://github.com/RonnieBoi1996/cross-cloud-project.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 10
+      backoff: {duration: 15s, factor: 2, maxDuration: 5m}
